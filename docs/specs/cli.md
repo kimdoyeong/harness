@@ -1,11 +1,11 @@
 # Spec: cli
-Author: Doyeong Kim. Status: approved (2026-11-25). Intent: `docs/scaffold-cli/intent.md` (approved 2026-11-25).
+Author: Doyeong Kim. Status: approved (2026-11-27). Intent: `docs/lint-hook-option/intent.md` (approved 2026-11-27). 이전 주기: `docs/archive/scaffold-cli-intent-2026-11-27.md` (approved 2026-11-25).
 Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에 입력과 출력의 예시를 적는다.
 
 ## 우려 사항
 사용자가 결정해야 하는 것. 결정되면 아래로 옮긴다.
 
-없음. 다섯 가지 모두 결정되어 아래로 옮겼다.
+없음. `lint-hook-option` 주기(2026-11-27)의 우려 사항 1~10은 모두 결정되어 아래로 옮겼다.
 
 ## 결정 사항
 2026-11-25 사용자가 승인한 결정.
@@ -33,6 +33,19 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 - Node 최소 버전을 22에서 22.18로 올렸다. 이유: 사용자 요청으로 CLI를 TypeScript로 쓰고 빌드 없이 실행하는데, Node가 `.ts`를 바로 실행하는 것은 22.18부터다.
 - R1에 `.DS_Store`를 복사하지 않는다는 예외를 더했다. 이유: Finder가 만드는 파일이고 스킬의 일부가 아니다.
 
+2026-11-27 사용자가 승인한 결정(`lint-hook-option` 주기, 우려 사항 1~10).
+
+1. lint 명령의 출처: 대상의 `package.json`의 `scripts.lint`로 기본값을 잡는다(R21). 대화 중에는 기본값을 보여 주고 Enter로 받거나 직접 입력하게 한다. `--lint`는 기본값을 쓰고, 기본값이 없으면 아무것도 쓰지 않고 오류로 끝난다. 터미널이 아닌 곳에서도 명령을 줄 수 있게 `--lint-command <명령>`을 더한다. `--lint-command`는 `--lint`를 뜻하며 둘을 함께 주면 `--lint-command`의 명령을 쓴다. 버린 안: `<TODO>`로 남기기. 채우기 전까지 hook이 항상 실패한다.
+2. lint 명령은 대상의 `scripts/lint.sh` 한 곳에만 적고, 세 hook은 이 스크립트를 부른다. 처음 제안한 `.harness/lint.sh` 대신 사용자가 이 경로를 골랐다. 스크립트는 실패하면 출력을 stderr에 쓰고 2로, 성공하면 아무것도 출력하지 않고 0으로 끝난다. 2는 git에서는 커밋 실패, Claude Code와 Codex의 `Stop` hook에서는 끝내지 말고 stderr로 계속하라는 뜻이다. 이 파일은 커밋하는 파일이다.
+3. stdin과 stdout이 모두 터미널일 때만 묻는다. 아니면 묻지 않고, `--lint`가 없으면 hook을 만들지 않으며 그 사실을 한 줄로 알린다. 질문의 기본값은 "아니오"(`[y/N]`)다. `--lint`와 `--lint-command`는 "`--force` 같은 옵션을 두지 않는다"의 예외다.
+4. git hook은 `git rev-parse --git-path hooks/pre-commit`의 경로에 만든다. 이미 있거나 `core.hooksPath`가 있으면(husky 등) `skipped`, git 저장소가 아니면 git hook만 `skipped`다. clone한 곳에서는 `harness init`을 다시 실행해 빠진 hook을 만든다. 버린 안: `.githooks/`와 `core.hooksPath`. 설정을 clone마다 다시 해야 하는 점은 같고, 설정하는 순간 `.git/hooks/`의 다른 hook이 모두 꺼진다.
+5. R7에 예외를 둔다(R22). git이 알려 준 `pre-commit` 한 파일에는 대상 밖이어도 쓴다(worktree). 그 경로는 절대 경로로 출력한다. 버린 안: worktree에서는 `skipped`.
+6. 에이전트가 lint를 고치지 못해도 항상 막는다. 끝없이 이어지면 사용자가 Esc로 끊는다. 버린 안: `stop_hook_active`가 참이면 한 번만 다시 시도하기.
+7. 대상에 `scripts/lint.sh`가 있으면 강제 중으로 본다. 묻지 않고 빠진 hook 파일만 만들며 `scripts/lint.sh`는 건드리지 않는다.
+8. hook을 만든 실행의 끝에 Claude Code 작업 공간 신뢰와 Codex 프로젝트·`/hooks` 신뢰가 필요하다는 안내를 한 줄로 출력한다. `~/.codex/`는 고치지 않는다.
+9. lint는 스테이지된 내용이 아니라 작업 폴더 전체를 검사한다. 스테이지된 파일만 검사하는 것은 범위 밖이다.
+10. 사용자가 직접 만든 `scripts/lint.sh`가 이미 있어도 결정 7과 같이 다룬다. harness가 만든 것인지 구분하지 않는다. 그 파일은 `skipped`로 두고, 나머지 hook은 그 스크립트를 부르게 만든다. 결과: 묻지 않고 hook이 생기고, 그 스크립트가 실패할 때 2가 아닌 코드로 끝나면 커밋은 막히지만 에이전트 차단은 빠진다(Claude Code는 2만 차단으로 본다). 버린 안: 표시 줄(`HARNESS_LINT_HOOK=1`)로 구분해 남이 만든 파일이면 hook을 만들지 않기.
+
 ## 현재 상태
 코드에서 확인한 사실(2026-11-25, 브랜치 `scaffold-cli`).
 
@@ -42,6 +55,27 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 - `docs/STATUS.md`와 `AGENTS.md`가 없다.
 - 설치된 도구는 Node v22.22.3, pnpm 12.21.0이다.
 - `templates.md`의 `## docs/STATUS.md` 절 아래 코드 블록에 `STATUS.md` 양식이 있다.
+
+코드와 문서에서 확인한 사실(2026-11-27, 브랜치 `lint-hook-option`).
+
+- `harness init`은 hook을 만들지 않는다. `src/init.ts`가 쓰는 것은 두 스킬 폴더, `docs/STATUS.md`, `docs/specs/.gitkeep`, `docs/archive/.gitkeep`, `AGENTS.md`뿐이다.
+- `src/cli.ts`의 인자 파서는 `--help`(`-h`)만 받고, 다른 옵션은 "알 수 없는 명령"으로 1을 낸다. `run()`은 동기 함수이고 stdin을 받지 않는다.
+- 이 저장소에는 `.claude/settings.json`, `.codex/`, `scripts/`가 없다. `.git/hooks/`에는 예제(`*.sample`)만 있고 `core.hooksPath`는 설정돼 있지 않다.
+- 이 저장소의 lint 명령은 `pnpm lint`(`package.json`의 `scripts.lint`가 `eslint .`)이고 `packageManager`는 `pnpm@12.21.0`이다.
+- 설치된 도구: git 2.54.0, Claude Code 2.1.332, codex-cli 0.172.0.
+- Claude Code hook(문서, https://code.claude.com/docs/en/hooks):
+  - 공유 프로젝트 설정은 `.claude/settings.json`이다.
+  - `Stop` 이벤트는 matcher를 쓰지 않는다. 명령이 종료 코드 2로 끝나면 Claude가 멈추지 않고 대화를 이어 가며, stderr가 그 이유로 전달된다.
+  - 입력의 `stop_hook_active`는 이미 `Stop` hook 때문에 계속되는 중이면 참이다. 연속 차단 횟수의 상한은 문서에 없다.
+  - `$CLAUDE_PROJECT_DIR`는 세션을 시작한 프로젝트 루트다. 명령의 기본 시간 제한은 600초다.
+  - 작업 공간 신뢰 창을 수락하기 전에는 설정 파일의 hook이 돌지 않는다.
+- Codex hook(문서, https://learn.chatgpt.com/docs/hooks):
+  - 프로젝트 hook은 `.codex/hooks.json` 또는 `.codex/config.toml`의 `[hooks]`에 둔다. 형식은 Claude Code의 `hooks` 객체와 같은 모양이다(`"Stop": [{ "hooks": [{ "type": "command", "command": … }] }]`).
+  - hook은 기본으로 켜져 있다. 이 컴퓨터의 `codex features list`도 `hooks stable true`다.
+  - 프로젝트 `.codex/`는 그 프로젝트를 신뢰해야 읽는다. 각 hook 정의도 `/hooks`에서 신뢰해야 돌고, 정의가 바뀌면 다시 신뢰해야 한다.
+  - `Stop` 명령이 종료 코드 2로 끝나면 stderr 내용으로 새 이어 가기 프롬프트를 만든다. 0으로 끝날 때 stdout은 비었거나 JSON이어야 한다.
+  - 입력에 `stop_hook_active`가 있다. 연속 차단 횟수의 상한은 문서에 없다.
+  - 명령은 세션의 작업 폴더에서 돈다. 일반 hook에 프로젝트 루트를 알려 주는 환경 변수는 문서에 없다.
 
 ## 요구사항
 "대상"은 `harness init`을 실행한 현재 폴더다. "원본"은 이 저장소의 `.claude/skills/ai-sdlc/`다.
@@ -60,6 +94,25 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 | R10 | `README.md`에 처음 한 번 하는 링크 절차와 `harness init` 사용법, 다시 실행했을 때의 동작을 적는다. | 수동: `README.md`의 명령을 그대로 따라 해서 성공한다. |
 | R12 | 이 저장소의 `.agents/skills/ai-sdlc/`는 `.claude/skills/ai-sdlc/`와 내용이 같다. | 자동 테스트: 두 폴더의 파일 목록과 해시가 같다. |
 | R11 | intent의 성공 기준: 빈 프로젝트에서 한 번 실행한 뒤 그 폴더의 Claude Code에서 `/ai-sdlc`가 동작한다. | 수동: 임시 폴더에서 `harness init` 뒤 Claude Code를 열어 `/ai-sdlc`를 실행한다. |
+
+### lint hook (`lint-hook-option` 주기)
+"lint hook 파일"은 `scripts/lint.sh`, git의 `pre-commit`, `.claude/settings.json`, `.codex/hooks.json` 네 가지다. 내용은 아래 "화면과 인터페이스"의 "생성되는 lint hook 파일"에 있다.
+
+| ID | 요구사항 | 확인 방법 |
+|---|---|---|
+| R13 | stdin과 stdout이 모두 터미널이고, `--lint`와 `--lint-command`가 없고, 대상에 `scripts/lint.sh`가 없으면 파일을 쓰기 전에 lint를 강제할지 묻는다. `y`나 `yes`(대소문자 무시)면 lint 명령을 묻고, 그 밖의 답이나 빈 답이면 lint hook 파일을 하나도 만들지 않는다. | 자동 테스트: 터미널로 표시한 가짜 stdin/stdout으로 `y`, `n`, 빈 답을 주고 출력과 파일 목록을 본다. |
+| R14 | lint 명령 질문은 R21의 기본값이 있으면 `[기본값]`으로 보여 주고 빈 답이면 그것을 쓴다. 기본값이 없는데 빈 답이면 lint hook 파일을 만들지 않고 그 사실을 출력한다. | 자동 테스트: 기본값이 있는 경우와 없는 경우에 빈 답과 직접 입력한 답을 준다. |
+| R15 | `harness init --lint`는 묻지 않고 R21의 기본값으로 lint hook 파일을 만든다. 기본값이 없으면 아무 파일도 쓰지 않고 이유를 stderr에 출력하고 1로 끝난다. `harness init --lint-command <명령>`은 묻지 않고 그 명령으로 만든다. `--lint`와 함께 주면 `--lint-command`의 명령을 쓴다. 값이 비었거나 없으면 사용법 오류로 1로 끝난다. | 자동 테스트: `scripts.lint`가 있는 대상과 없는 대상에서 `--lint`, `--lint-command "true"`, 두 옵션을 함께, `--lint-command`만(값 없음)으로 실행한다. 실패한 경우는 실행 전후 파일 목록이 같다. |
+| R16 | 터미널이 아니고 `--lint`와 `--lint-command`가 없으면 묻지 않고 lint hook 파일을 만들지 않으며, 출력 끝에 그 사실과 `--lint`를 한 줄로 알린다. | 자동 테스트: 터미널이 아닌 stdin으로 실행한 출력과 파일 목록. |
+| R17 | `scripts/lint.sh`는 대상 루트에서 lint 명령을 돌린다. 성공하면 아무것도 출력하지 않고 0, 실패하면 안내 한 줄과 명령의 출력을 stderr에 쓰고 2로 끝난다. 실행 권한이 있다. | 자동 테스트: 명령이 `true`, `false`인 스크립트를 대상의 하위 폴더에서 실행해 stdout, stderr, 종료 코드를 본다. |
+| R18 | git hook: 대상이 git 저장소이고 `core.hooksPath`가 없고 `git rev-parse --git-path hooks/pre-commit`의 파일이 없으면, 그 경로에 `scripts/lint.sh`를 부르는 실행 파일을 만든다. 이미 있거나 `core.hooksPath`가 있거나 git 저장소가 아니면 `skipped`로 이유와 함께 보고한다. | 자동 테스트: 임시 git 저장소에서 lint가 실패하는 명령으로 만든 뒤 `git commit`이 0이 아닌 코드로 끝나고, 성공하는 명령이면 커밋된다. `pre-commit`이 있는 경우, `core.hooksPath`가 있는 경우, git이 아닌 폴더를 각각 본다. |
+| R19 | 에이전트 hook: `.claude/settings.json`과 `.codex/hooks.json`이 없으면 각각 아래 내용으로 만든다. 있으면 건드리지 않고 `skipped`로 보고한다. | 자동 테스트: 생성된 내용이 spec의 코드 블록과 같다. 이미 있는 파일은 내용과 수정 시각이 그대로다. |
+| R20 | 대상에 `scripts/lint.sh`가 있으면(harness가 만들었는지와 상관없이) 묻지 않고(`--lint`가 없어도, 터미널이 아니어도) 빠진 lint hook 파일만 만든다. `scripts/lint.sh`는 `skipped`이고 내용이 그대로다. | 자동 테스트: 첫 실행 뒤 `.git/hooks/pre-commit`을 지우고 다시 실행하면 그 파일만 `created`다. |
+| R21 | lint 명령의 기본값: 대상의 `package.json`에 `scripts.lint`가 있으면 `<pm> run lint`다. `<pm>`은 `packageManager` 필드의 이름(`pnpm@12.21.0`이면 `pnpm`), 없으면 잠금 파일(`pnpm-lock.yaml`→`pnpm`, `yarn.lock`→`yarn`, `bun.lock`·`bun.lockb`→`bun`), 그것도 없으면 `npm`이다. `package.json`이 없거나 읽지 못하거나 `scripts.lint`가 없으면 기본값이 없다. | 자동 테스트: 각 경우의 기본값. |
+| R22 | R7의 예외: 쓰기는 대상 폴더 아래와, R18에서 git이 알려 준 `pre-commit` 한 파일에만 한다. 이 예외를 위해 `git` 명령을 실행하지만 네트워크는 쓰지 않는다. | 자동 테스트: git worktree를 대상으로 실행하면 원래 저장소의 hook 폴더에만 `pre-commit`이 생기고 그 경로가 절대 경로로 출력된다. 코드 검토: 실행하는 외부 명령이 `git rev-parse`, `git config --get`뿐이다. |
+| R23 | lint hook 파일을 하나라도 만든 실행은 끝에 Claude Code 작업 공간 신뢰와 Codex 프로젝트·`/hooks` 신뢰가 필요하다는 안내를 출력한다. | 자동 테스트: 출력이 아래 예시와 같다. |
+| R24 | intent의 성공 기준: 강제를 켠 프로젝트에서 lint 오류가 있는 수정을 시키면 Claude Code와 Codex가 각각 작업을 끝내려다 lint 출력을 받고 고친 뒤에 끝낸다. | 수동: 임시 프로젝트에서 각 도구로 세션을 열어 lint 오류를 넣게 시키고 기록을 남긴다. |
+| R25 | intent의 성공 기준: 이 저장소에서 `harness init --lint`로 hook을 켜고, 주석을 넣은 파일을 커밋하면 `local/no-comments`로 커밋이 실패한다. | 수동: 이 저장소에서 실행하고 `git commit`의 출력과 종료 코드를 남긴다. |
 
 ## 화면과 인터페이스
 
@@ -144,6 +197,141 @@ $ echo $?
 | 모델 평가 | <TODO 또는 없음> |
 ```
 
+### lint hook: 터미널에서 묻는 경우
+```
+$ cd ~/some-project
+$ harness init
+lint를 hook으로 강제할까요? 커밋할 때와 에이전트가 작업을 끝낼 때 lint를 돌리고, 실패하면 막습니다. [y/N] y
+lint 명령 [pnpm run lint]:
+harness init: /Users/me/some-project
+
+  created    .claude/skills/ai-sdlc/SKILL.md
+  created    .claude/skills/ai-sdlc/templates.md
+  created    .agents/skills/ai-sdlc/SKILL.md
+  created    .agents/skills/ai-sdlc/templates.md
+  created    docs/STATUS.md
+  created    docs/specs/.gitkeep
+  created    docs/archive/.gitkeep
+  created    AGENTS.md
+  created    scripts/lint.sh
+  created    .git/hooks/pre-commit
+  created    .claude/settings.json
+  created    .codex/hooks.json
+
+다음: AGENTS.md의 <TODO>에 실제 명령을 적고, Claude Code에서 /ai-sdlc, Codex에서 $ai-sdlc 를 실행하세요.
+lint hook: Claude Code는 이 폴더의 작업 공간 신뢰를 수락해야, Codex는 이 프로젝트를 신뢰하고 /hooks에서 hook을 신뢰해야 돕니다.
+```
+
+`n`이나 빈 답이면 질문 두 번째 줄이 없고 출력에 lint hook 파일 줄이 없다.
+
+### lint hook: 터미널이 아닌 경우
+```
+$ harness init < /dev/null
+harness init: /Users/me/some-project
+
+  unchanged  .claude/skills/ai-sdlc/SKILL.md
+  ...
+  skipped    AGENTS.md (이미 있음)
+
+lint hook을 만들지 않았습니다. 묻지 않고 만들려면 harness init --lint 나 harness init --lint-command "<명령>" 을 실행하세요.
+```
+
+```
+$ harness init --lint < /dev/null
+harness init: 대상의 package.json에서 lint 스크립트를 찾지 못했습니다. harness init --lint-command "<명령>" 으로 명령을 주세요.
+$ echo $?
+1
+```
+
+### lint hook: 다시 실행, 이미 파일이 있는 경우
+```
+$ harness init
+harness init: /Users/me/some-project
+
+  ...
+  skipped    scripts/lint.sh (이미 있음)
+  created    .git/hooks/pre-commit
+  skipped    .claude/settings.json (이미 있음)
+  skipped    .codex/hooks.json (이미 있음)
+```
+
+git hook을 만들지 않는 경우의 줄:
+```
+  skipped    .git/hooks/pre-commit (이미 있음)
+  skipped    git pre-commit (core.hooksPath가 설정돼 있음)
+  skipped    git pre-commit (git 저장소가 아님)
+```
+
+worktree에서는 hook 경로가 대상 밖이라 절대 경로로 보인다:
+```
+  created    /Users/me/some-project/.git/hooks/pre-commit
+```
+
+### 도움말
+```
+$ harness --help
+사용법: harness init [--lint | --lint-command <명령>]
+
+  init    현재 폴더에 ai-sdlc 스킬, docs 뼈대, AGENTS.md를 만든다.
+          스킬은 Claude Code용 .claude/skills/와 Codex용 .agents/skills/에 함께 넣는다.
+          스킬 파일은 항상 최신으로 덮어쓰고, 이미 있는 docs와 AGENTS.md는 건드리지 않는다.
+          터미널에서는 lint를 hook으로 강제할지 묻는다.
+
+  --lint                  묻지 않고 lint hook을 만든다. lint 명령은 package.json의 lint 스크립트에서 찾는다.
+  --lint-command <명령>   묻지 않고 이 명령으로 lint hook을 만든다.
+```
+"사용법과 오류"의 `사용법: harness init` 줄도 `사용법: harness init [--lint | --lint-command <명령>]`로 바뀐다.
+
+### 생성되는 lint hook 파일
+`<lint 명령>`은 R14, R15에서 정한 명령이 그대로 들어간다.
+
+`scripts/lint.sh` (실행 권한 있음)
+```sh
+#!/bin/sh
+cd "$(dirname "$0")/.." || exit 2
+if output=$(<lint 명령> 2>&1); then
+  exit 0
+fi
+printf 'lint가 실패했습니다. 아래 오류를 고친 뒤 다시 끝내세요.\n%s\n' "$output" >&2
+exit 2
+```
+
+git `pre-commit` (실행 권한 있음)
+```sh
+#!/bin/sh
+exec sh "$(git rev-parse --show-toplevel)/scripts/lint.sh"
+```
+
+`.claude/settings.json`
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/scripts/lint.sh\"" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+`.codex/hooks.json`
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "sh \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/scripts/lint.sh\"" }
+        ]
+      }
+    ]
+  }
+}
+```
+
 ### 생성되는 `docs/STATUS.md`
 `templates.md`의 `docs/STATUS.md` 양식 그대로다. 실행할 때 그 코드 블록을 읽어 쓴다.
 
@@ -153,5 +341,9 @@ $ echo $?
 - `CLAUDE.md` 생성.
 - `docs/<branch_name>/intent.md` 같은 주기별 산출물 생성.
 - 여러 스킬 중 골라 설치하는 기능.
-- 대상 경로를 인자로 받는 기능, `--dry-run`, `--force` 같은 옵션.
+- 대상 경로를 인자로 받는 기능, `--dry-run`, `--force` 같은 옵션. `--lint`와 `--lint-command`만 예외다(`lint-hook-option` 주기).
+- 이미 있는 `.claude/settings.json`, `.codex/hooks.json`, `.codex/config.toml`, git `pre-commit`에 lint hook을 합치는 일. 사용자가 직접 한다.
+- `~/.codex/config.toml`의 프로젝트 신뢰나 hook 신뢰를 대신 설정하는 일.
+- 스테이지된 파일만 검사하는 lint, 파일을 고칠 때마다 도는 hook, 생성되는 `AGENTS.md`에 lint 명령 줄을 더하는 일.
+- `ai-sdlc` 스킬 절차 안에서 lint hook을 묻는 기능.
 - 대상의 스킬 폴더에서 원본에 없는 파일을 지우는 일.
