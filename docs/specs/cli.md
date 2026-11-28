@@ -1,11 +1,11 @@
 # Spec: cli
-Author: Doyeong Kim. Status: approved (2026-11-29). Intent: `docs/archive/lint-hook-option-intent-2026-11-29.md` (approved 2026-11-27). 이전 주기: `docs/archive/scaffold-cli-intent-2026-11-27.md` (approved 2026-11-25).
+Author: Doyeong Kim. Status: approved (2026-11-29). Intent: `docs/orchestration-skill/intent.md` (approved 2026-11-29). 이전 주기: `docs/archive/lint-hook-option-intent-2026-11-29.md` (approved 2026-11-27), `docs/archive/scaffold-cli-intent-2026-11-27.md` (approved 2026-11-25).
 Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에 입력과 출력의 예시를 적는다.
 
 ## 우려 사항
 사용자가 결정해야 하는 것. 결정되면 아래로 옮긴다.
 
-없음. `lint-hook-option` 주기(2026-11-27)의 우려 사항 1~10은 모두 결정되어 아래로 옮겼다.
+없음. `orchestration-skill` 주기(2026-11-29)의 우려 사항 1~2는 결정되어 아래로 옮겼다. 스킬의 내용에 관한 결정은 `docs/specs/skills.md`에 있다.
 
 ## 결정 사항
 2026-11-25 사용자가 승인한 결정.
@@ -68,6 +68,14 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 - `scripts/lint.sh`가 lint 명령을 `$( (<명령>) 2>&1 )` 한 줄에 끼우던 것을 함수 `harness_lint`의 본문 한 줄로 옮겼다. 이유: 명령이 `(`로 시작하면 `((…))`가 되어 bash가 산술식으로 읽었고, 명령 끝의 `# 주석`이 닫는 괄호까지 주석으로 만들어 항상 문법 오류(2)가 났다. 그러면 모든 커밋과 에이전트 종료가 막힌다. 함수 호출에 `2>&1`을 걸므로 이은 명령의 stderr도 그대로 모은다. macOS `/bin/sh`와 `dash`에서 `(true)`, `true # 주석`, `(cd / && echo hi; false)`, `echo first >&2 && false`를 확인했다.
 - "사용법과 오류" 예시의 도움말과 사용법 줄이 예전 것이었다. 도움말은 "도움말" 절 하나에만 두고, 사용법 줄을 지금 출력으로 고쳤다. 이유: `AGENTS.md`의 "출력, 도움말을 바꾸면 spec의 예시도 같이 고친다"를 어겼다.
 
+2026-11-29 사용자가 승인한 결정(`orchestration-skill` 주기). 앞의 셋은 intent 인터뷰에서, 뒤의 둘은 이 spec의 우려 사항 1~2에서 정했다.
+
+- `harness init`은 orchestration 스킬을 항상 설치한다. 덮어쓰기 규칙은 ai-sdlc와 같다(R27).
+- 대상에는 Claude Code용 `.claude/skills/orchestration/`에만 설치하고, Codex용 `.agents/skills/`에는 설치하지 않는다. 사용자의 말: "Claude Code에만 설치하시오".
+- 이 저장소에는 원본 `.claude/skills/orchestration/`과 같은 내용의 사본 `.agents/skills/orchestration/`을 둔다(R29). 사용자의 말: "둘 다 두자 그냥."
+- hc가 없을 때의 안내(우려 1): `PATH`의 폴더마다 실행할 수 있는 `hc` 파일이 있는지만 보고 `hc`를 실행하지 않는다. 없으면 실행할 때마다 안내 줄의 맨 뒤에 쓴다(R28). 버린 안: `hc --version`을 실행해 확인하기. 외부 명령이 늘고, core가 죽어 있는 경우처럼 스킬이 실제로 쓸 때와 결과가 달라질 수 있는 것은 같다.
+- "다음:" 줄과 생성되는 `AGENTS.md`는 바꾸지 않고, 도움말(R30)과 `README.md`에만 orchestration을 적는다(우려 2). 이유: Claude Code는 스킬의 `description`을 보고 스스로 읽고, `AGENTS.md`는 이 스킬이 없는 대상의 Codex도 읽는다. 버린 안: `AGENTS.md`의 "작업 방식"에 한 줄 더하기.
+
 ## 현재 상태
 코드에서 확인한 사실(2026-11-25, 브랜치 `scaffold-cli`).
 
@@ -99,8 +107,17 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
   - 입력에 `stop_hook_active`가 있다. 연속 차단 횟수의 상한은 문서에 없다.
   - 명령은 세션의 작업 폴더에서 돈다. 일반 hook에 프로젝트 루트를 알려 주는 환경 변수는 문서에 없다.
 
+코드에서 확인한 사실(2026-11-29, 브랜치 `orchestration-skill`).
+
+- `bin/harness.ts`는 `.claude/skills/ai-sdlc`를 `skillSourceDir`로 `run()`에 넘긴다. 스킬 원본은 이 하나뿐이다.
+- `src/init.ts`의 `SKILL_DESTS`는 `.claude/skills/ai-sdlc`와 `.agents/skills/ai-sdlc`이고, 한 원본을 두 곳에 같은 규칙(`syncSkill`)으로 쓴다. `docs/STATUS.md` 뼈대도 같은 원본의 `templates.md`에서 읽는다.
+- 이 저장소의 `.claude/skills/`와 `.agents/skills/`에는 `ai-sdlc`만 있다. R12 테스트는 `test/init.test.ts`에서 두 `ai-sdlc` 폴더의 해시를 비교한다.
+- 실행하는 외부 명령은 `src/lint.ts`의 `spawnSync('git', …)`뿐이다. `PATH`나 다른 환경 변수를 읽는 코드는 없다.
+- 출력 끝의 안내 줄은 `src/cli.ts`의 `run()`에서 이 순서로 붙는다: "다음:" 줄(`AGENTS.md`를 만든 경우), lint hook 신뢰 안내, git hook 안내, lint 결정의 안내.
+- 이 컴퓨터의 도구: hc 0.1.22(`~/.local/bin/hc`), codex-cli 0.172.0, Claude Code 2.1.332.
+
 ## 요구사항
-"대상"은 `harness init`을 실행한 현재 폴더다. "원본"은 이 저장소의 `.claude/skills/ai-sdlc/`다.
+"대상"은 `harness init`을 실행한 현재 폴더다. "원본"은 이 저장소의 `.claude/skills/ai-sdlc/`다. "orchestration 원본"은 이 저장소의 `.claude/skills/orchestration/`이다.
 
 | ID | 요구사항 | 확인 방법 |
 |---|---|---|
@@ -137,6 +154,16 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 | R24 | intent의 성공 기준: 강제를 켠 프로젝트에서 lint 오류가 있는 수정을 시키면 Claude Code와 Codex가 각각 작업을 끝내려다 lint 출력을 받고 고친 뒤에 끝낸다. | 수동: 임시 프로젝트에서 각 도구로 세션을 열어 lint 오류를 넣게 시키고 기록을 남긴다. |
 | R25 | intent의 성공 기준: 이 저장소에서 `harness init --lint`로 hook을 켜고, 주석을 넣은 파일을 커밋하면 `local/no-comments`로 커밋이 실패한다. | 수동: 이 저장소에서 실행하고 `git commit`의 출력과 종료 코드를 남긴다. |
 
+### orchestration 스킬 (`orchestration-skill` 주기)
+스킬의 내용은 `docs/specs/skills.md`에 있다. 여기서는 설치만 정한다.
+
+| ID | 요구사항 | 확인 방법 |
+|---|---|---|
+| R27 | `harness init`은 대상의 `.claude/skills/orchestration/`에 orchestration 원본의 모든 파일을 같은 내용으로 만든다. 대상의 `.agents/skills/orchestration/`에는 아무것도 만들지 않는다. `.DS_Store`를 빼는 것과 다시 실행할 때 덮어쓰는 규칙은 R1, R4와 같고, 출력 줄은 `.agents/skills/ai-sdlc/` 줄 다음에 온다. 대상이 이 저장소 자신이면 R8과 같이 `unchanged`다. | 자동 테스트: 빈 폴더에서 실행한 뒤 orchestration 원본과 대상 폴더의 해시가 같고 `.agents/skills/orchestration`이 없다. 대상에서 고친 orchestration 파일이 다시 실행하면 `updated`로 원본 내용이 된다. 첫 실행과 두 번째 실행의 출력이 아래 예시와 같다(R5). |
+| R28 | `PATH`의 어느 폴더에도 실행할 수 있는 `hc` 파일이 없으면 출력 끝 안내 줄의 맨 뒤에 `hc(herdr-core)를 찾지 못했습니다. orchestration 스킬은 hc가 없으면 Claude Code의 Agent 도구로 대신 맡깁니다.`를 쓴다. 종료 코드와 쓰는 파일은 그대로다. `hc`를 실행하지 않는다. | 자동 테스트: 빈 폴더만 든 `PATH`, 실행 권한 없는 `hc`만 있는 `PATH`, 실행할 수 있는 가짜 `hc`가 있는 `PATH`로 각각 실행한 출력과 종료 코드. 코드 검토: 실행하는 외부 명령이 R22 그대로다. |
+| R29 | 이 저장소의 `.agents/skills/orchestration/`은 `.claude/skills/orchestration/`과 내용이 같다. | 자동 테스트: 두 폴더의 파일 목록과 해시가 같다. |
+| R30 | 도움말이 orchestration 스킬과 그 설치 위치(Claude Code용에만)를 알린다. 내용은 아래 "도움말"과 같다. | 자동 테스트: 도움말이 spec의 예시와 같다. |
+
 ## 화면과 인터페이스
 
 ### 처음 한 번
@@ -158,6 +185,7 @@ harness init: /Users/me/some-project
   created    .claude/skills/ai-sdlc/templates.md
   created    .agents/skills/ai-sdlc/SKILL.md
   created    .agents/skills/ai-sdlc/templates.md
+  created    .claude/skills/orchestration/SKILL.md
   created    docs/STATUS.md
   created    docs/specs/.gitkeep
   created    docs/archive/.gitkeep
@@ -178,10 +206,28 @@ harness init: /Users/me/some-project
   unchanged  .claude/skills/ai-sdlc/templates.md
   updated    .agents/skills/ai-sdlc/SKILL.md
   unchanged  .agents/skills/ai-sdlc/templates.md
+  unchanged  .claude/skills/orchestration/SKILL.md
   skipped    docs/STATUS.md (이미 있음)
   skipped    docs/specs/ (이미 있음)
   skipped    docs/archive/ (이미 있음)
   skipped    AGENTS.md (이미 있음)
+$ echo $?
+0
+```
+
+### hc가 없는 경우 (R28)
+안내 줄은 다른 안내 줄보다 뒤에 온다.
+```
+$ harness init < /dev/null
+harness init: /Users/me/some-project
+
+  ...
+  unchanged  .claude/skills/orchestration/SKILL.md
+  ...
+  skipped    AGENTS.md (이미 있음)
+
+lint hook을 만들지 않았습니다. 묻지 않고 만들려면 harness init --lint 나 harness init --lint-command "<명령>" 을 실행하세요.
+hc(herdr-core)를 찾지 못했습니다. orchestration 스킬은 hc가 없으면 Claude Code의 Agent 도구로 대신 맡깁니다.
 $ echo $?
 0
 ```
@@ -229,6 +275,7 @@ harness init: /Users/me/some-project
   created    .claude/skills/ai-sdlc/templates.md
   created    .agents/skills/ai-sdlc/SKILL.md
   created    .agents/skills/ai-sdlc/templates.md
+  created    .claude/skills/orchestration/SKILL.md
   created    docs/STATUS.md
   created    docs/specs/.gitkeep
   created    docs/archive/.gitkeep
@@ -341,8 +388,9 @@ lint hook을 만들지 않았습니다. 대상이 git 저장소의 최상위 폴
 $ harness --help
 사용법: harness init [--lint | --lint-command <명령>]
 
-  init    현재 폴더에 ai-sdlc 스킬, docs 뼈대, AGENTS.md를 만든다.
-          스킬은 Claude Code용 .claude/skills/와 Codex용 .agents/skills/에 함께 넣는다.
+  init    현재 폴더에 ai-sdlc 스킬, orchestration 스킬, docs 뼈대, AGENTS.md를 만든다.
+          ai-sdlc는 Claude Code용 .claude/skills/와 Codex용 .agents/skills/에 함께 넣고,
+          orchestration은 Claude Code용 .claude/skills/에만 넣는다.
           스킬 파일은 항상 최신으로 덮어쓰고, 이미 있는 docs와 AGENTS.md는 건드리지 않는다.
           터미널에서는 lint를 hook으로 강제할지 묻는다.
 
@@ -420,3 +468,5 @@ exec sh "$script"
 - 스테이지된 파일만 검사하는 lint, 파일을 고칠 때마다 도는 hook, 생성되는 `AGENTS.md`에 lint 명령 줄을 더하는 일.
 - `ai-sdlc` 스킬 절차 안에서 lint hook을 묻는 기능.
 - 대상의 스킬 폴더에서 원본에 없는 파일을 지우는 일.
+- 대상의 `.agents/skills/`(Codex)에 orchestration 스킬을 설치하는 일(`orchestration-skill` 주기).
+- hc나 Codex, Claude Code를 설치하거나 설정하는 일. `~/.config/herdr-core/`의 hc 템플릿을 만드는 일도 하지 않는다.
