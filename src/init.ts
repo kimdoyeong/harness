@@ -1,5 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  CLAUDE_SETTINGS,
+  CLAUDE_SETTINGS_FILE,
+  CODEX_HOOKS,
+  CODEX_HOOKS_FILE,
+  LINT_SCRIPT_FILE,
+  lintScript,
+  PRE_COMMIT,
+  PRE_COMMIT_LABEL,
+  preCommitTarget,
+} from './lint.ts';
 import { AGENTS_MD, extractStatusTemplate } from './templates.ts';
 
 export const SKILL_DEST = '.claude/skills/ai-sdlc';
@@ -14,9 +25,14 @@ export interface InitResult {
   note?: string;
 }
 
+export interface LintOptions {
+  command: string | null;
+}
+
 export interface InitOptions {
   targetDir: string;
   skillSourceDir: string;
+  lint?: LintOptions;
 }
 
 interface Step {
@@ -110,7 +126,9 @@ function assertInsideTarget(realTargetDir: string, rel: string): string {
   }
 }
 
-function write(realTargetDir: string, rel: string, data: string | Buffer): void {
+const EXECUTABLE = 0o755;
+
+function write(realTargetDir: string, rel: string, data: string | Buffer, executable = false): void {
   onTarget(rel, () => {
     const dest = assertInsideTarget(realTargetDir, rel);
     if (fs.lstatSync(dest, { throwIfNoEntry: false })?.isSymbolicLink()) {
@@ -118,6 +136,7 @@ function write(realTargetDir: string, rel: string, data: string | Buffer): void 
     }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, data);
+    if (executable) fs.chmodSync(dest, EXECUTABLE);
   });
 }
 
@@ -138,13 +157,63 @@ function syncSkill({ realTargetDir, dest, skill, results }: Step & { dest: strin
   }
 }
 
-function createOnce({ realTargetDir, rel, data, results }: Step & { rel: string; data: () => string }): void {
+function createOnce({
+  realTargetDir,
+  rel,
+  data,
+  results,
+  executable = false,
+}: Step & { rel: string; data: () => string; executable?: boolean }): void {
   if (onTarget(rel, () => exists(path.join(realTargetDir, rel)))) {
     results.push({ path: rel, status: 'skipped', note: EXISTS_NOTE });
     return;
   }
-  write(realTargetDir, rel, data());
+  write(realTargetDir, rel, data(), executable);
   results.push({ path: rel, status: 'created' });
+}
+
+function shownPath(realTargetDir: string, file: string): string {
+  return isInside(realTargetDir, file) ? path.relative(realTargetDir, file).split(path.sep).join('/') : file;
+}
+
+function createPreCommit({ realTargetDir, results }: Step): void {
+  const target = onTarget(PRE_COMMIT_LABEL, () => preCommitTarget(realTargetDir));
+  if ('note' in target) {
+    results.push({ path: PRE_COMMIT_LABEL, status: 'skipped', note: target.note });
+    return;
+  }
+  const shown = shownPath(realTargetDir, target.file);
+  if (onTarget(shown, () => exists(target.file))) {
+    const ours = onTarget(shown, () => readIfExists(target.file))?.equals(Buffer.from(PRE_COMMIT)) === true;
+    results.push(ours ? { path: shown, status: 'unchanged' } : { path: shown, status: 'skipped', note: EXISTS_NOTE });
+    return;
+  }
+  onTarget(shown, () => {
+    fs.mkdirSync(path.dirname(target.file), { recursive: true });
+    fs.writeFileSync(target.file, PRE_COMMIT);
+    fs.chmodSync(target.file, EXECUTABLE);
+  });
+  results.push({ path: shown, status: 'created' });
+}
+
+function lintScriptData(command: string | null): () => string {
+  return () => {
+    if (command === null) throw new Error(`${LINT_SCRIPT_FILE}가 없는데 lint 명령도 없습니다`);
+    return lintScript(command);
+  };
+}
+
+function createLintHooks({ realTargetDir, results, lint }: Step & { lint: LintOptions }): void {
+  createOnce({
+    realTargetDir,
+    rel: LINT_SCRIPT_FILE,
+    data: lintScriptData(lint.command),
+    results,
+    executable: true,
+  });
+  createPreCommit({ realTargetDir, results });
+  createOnce({ realTargetDir, rel: CLAUDE_SETTINGS_FILE, data: () => CLAUDE_SETTINGS, results });
+  createOnce({ realTargetDir, rel: CODEX_HOOKS_FILE, data: () => CODEX_HOOKS, results });
 }
 
 function createDirOnce({ realTargetDir, rel, results }: Step & { rel: string }): void {
@@ -156,7 +225,7 @@ function createDirOnce({ realTargetDir, rel, results }: Step & { rel: string }):
   results.push({ path: `${rel}/.gitkeep`, status: 'created' });
 }
 
-export function init({ targetDir, skillSourceDir }: InitOptions): InitResult[] {
+export function init({ targetDir, skillSourceDir, lint }: InitOptions): InitResult[] {
   const realTargetDir = fs.realpathSync(targetDir);
   const results: InitResult[] = [];
 
@@ -171,6 +240,7 @@ export function init({ targetDir, skillSourceDir }: InitOptions): InitResult[] {
     createDirOnce({ realTargetDir, rel: 'docs/specs', results });
     createDirOnce({ realTargetDir, rel: 'docs/archive', results });
     createOnce({ realTargetDir, rel: 'AGENTS.md', data: () => AGENTS_MD, results });
+    if (lint) createLintHooks({ realTargetDir, results, lint });
   } catch (error) {
     if (error instanceof WriteError) error.results = results;
     throw error;

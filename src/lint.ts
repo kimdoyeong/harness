@@ -1,0 +1,114 @@
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const LINT_SCRIPT_FILE = 'scripts/lint.sh';
+export const CLAUDE_SETTINGS_FILE = '.claude/settings.json';
+export const CODEX_HOOKS_FILE = '.codex/hooks.json';
+export const PRE_COMMIT_LABEL = 'git pre-commit';
+export const NOT_REPO_NOTE = 'git 저장소가 아님';
+export const HOOKS_PATH_NOTE = 'core.hooksPath가 설정돼 있음';
+
+const COMMAND_PLACEHOLDER = '<lint 명령>';
+
+export const LINT_SCRIPT_TEMPLATE = `#!/bin/sh
+cd "$(dirname "$0")/.." || exit 2
+harness_lint() {
+  ${COMMAND_PLACEHOLDER}
+}
+if output=$(harness_lint 2>&1); then
+  exit 0
+fi
+printf 'lint가 실패했습니다. 아래 오류를 고치세요.\\n%s\\n' "$output" >&2
+exit 2
+`;
+
+export const PRE_COMMIT = `#!/bin/sh
+script="$(git rev-parse --show-toplevel)/scripts/lint.sh"
+[ -f "$script" ] || exit 0
+exec sh "$script"
+`;
+
+export const CLAUDE_SETTINGS = `{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "sh \\"$CLAUDE_PROJECT_DIR/scripts/lint.sh\\"" }
+        ]
+      }
+    ]
+  }
+}
+`;
+
+export const CODEX_HOOKS = `{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "sh \\"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/scripts/lint.sh\\"" }
+        ]
+      }
+    ]
+  }
+}
+`;
+
+export function lintScript(command: string): string {
+  return LINT_SCRIPT_TEMPLATE.replace(COMMAND_PLACEHOLDER, () => command);
+}
+
+function git(cwd: string, args: string[]): string | null {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  return result.status === 0 ? result.stdout.replace(/\r?\n$/, '') : null;
+}
+
+export type GitPlace = { repo: false } | { repo: true; topLevel: string; isTopLevel: boolean };
+
+export function gitPlace(realTargetDir: string): GitPlace {
+  const topLevel = git(realTargetDir, ['rev-parse', '--show-toplevel']);
+  if (topLevel === null) return { repo: false };
+  const realTopLevel = fs.realpathSync(topLevel);
+  return { repo: true, topLevel: realTopLevel, isTopLevel: realTopLevel === realTargetDir };
+}
+
+export type PreCommitTarget = { file: string } | { note: string };
+
+export function preCommitTarget(realTargetDir: string): PreCommitTarget {
+  const hookPath = git(realTargetDir, ['rev-parse', '--git-path', 'hooks/pre-commit']);
+  if (hookPath === null) return { note: NOT_REPO_NOTE };
+  if (git(realTargetDir, ['config', '--get', 'core.hooksPath']) !== null) return { note: HOOKS_PATH_NOTE };
+  return { file: path.resolve(realTargetDir, hookPath) };
+}
+
+const LOCKFILES: [string, string][] = [
+  ['pnpm-lock.yaml', 'pnpm'],
+  ['yarn.lock', 'yarn'],
+  ['bun.lock', 'bun'],
+  ['bun.lockb', 'bun'],
+];
+
+function readPackageJson(realTargetDir: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(path.join(realTargetDir, 'package.json'), 'utf8'));
+    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function packageManagerOf(realTargetDir: string, field: unknown): string {
+  const named = typeof field === 'string' ? field.split('@')[0] : '';
+  if (named) return named;
+  const lockfile = LOCKFILES.find(([file]) => fs.existsSync(path.join(realTargetDir, file)));
+  return lockfile ? lockfile[1] : 'npm';
+}
+
+export function detectLintCommand(realTargetDir: string): string | null {
+  const pkg = readPackageJson(realTargetDir);
+  const scripts = pkg?.scripts;
+  if (typeof scripts !== 'object' || scripts === null) return null;
+  if (typeof (scripts as Record<string, unknown>).lint !== 'string') return null;
+  return `${packageManagerOf(realTargetDir, pkg?.packageManager)} run lint`;
+}
