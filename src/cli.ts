@@ -17,6 +17,7 @@ export interface RunOptions {
   cwd: string;
   skillSourceDir: string;
   orchestrationSourceDir: string;
+  pathEnv: string | undefined;
   stdin: Input;
   stdout: Output;
   stderr: Output;
@@ -60,6 +61,9 @@ const GIT_HOOK_MISSING_NOTE =
   'git pre-commit을 만들지 않았습니다. 기존 hook에 sh scripts/lint.sh 를 더하면 커밋할 때도 lint를 돕니다.';
 
 const BAD_LINT_COMMAND = '--lint-command에 한 줄짜리 명령을 주세요.';
+
+const HC_MISSING_NOTE =
+  'hc(herdr-core)를 찾지 못했습니다. orchestration 스킬은 hc가 없으면 Claude Code의 Agent 도구로 대신 맡깁니다.';
 
 const LINT_HOOK_COUNT = 4;
 
@@ -116,6 +120,21 @@ async function ask(
   } finally {
     rl.close();
   }
+}
+
+function hasExecutable(pathEnv: string | undefined, name: string): boolean {
+  for (const dir of (pathEnv ?? '').split(path.delimiter)) {
+    if (dir === '') continue;
+    const file = path.join(dir, name);
+    try {
+      if (!fs.statSync(file).isFile()) continue;
+      fs.accessSync(file, fs.constants.X_OK);
+      return true;
+    } catch {
+      continue;
+    }
+  }
+  return false;
 }
 
 function lintScriptExists(realTargetDir: string): boolean {
@@ -178,6 +197,7 @@ export async function run({
   cwd,
   skillSourceDir,
   orchestrationSourceDir,
+  pathEnv,
   stdin,
   stdout,
   stderr,
@@ -213,6 +233,7 @@ export async function run({
         ...(lintResults.some((r) => r.status === 'created') ? [TRUST_NOTE] : []),
         ...(preCommit?.status === 'skipped' && preCommit.note !== NOT_REPO_NOTE ? [GIT_HOOK_MISSING_NOTE] : []),
         ...(decision.note ? [decision.note] : []),
+        ...(hasExecutable(pathEnv, 'hc') ? [] : [HC_MISSING_NOTE]),
       ];
       stdout.write(report(targetDir, results, notes));
       return 0;

@@ -12,6 +12,7 @@ process.exitCode = await run({
   cwd: process.cwd(),
   skillSourceDir,
   orchestrationSourceDir,
+  pathEnv: process.env.PATH,
   stdin: process.stdin,
   stdout: process.stdout,
   stderr: process.stderr,

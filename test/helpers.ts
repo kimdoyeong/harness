@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const realSkillDir = path.join(repoRoot, '.claude/skills/ai-sdlc');
 export const realOrchestrationDir = path.join(repoRoot, '.claude/skills/orchestration');
+export const fakeHcPath = path.join(repoRoot, 'test/fixtures/hc-bin');
 
 export function tmpDir(t: TestContext, name: string): string {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `harness-${name}-`)));
