@@ -43,25 +43,25 @@ Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/cli.md` (a
 - 새 파일 `src/lint.ts`:
   - `lintScript(command)`: spec의 `scripts/lint.sh` 블록에 명령을 넣은 문자열.
   - `PRE_COMMIT`, `CLAUDE_SETTINGS`, `CODEX_HOOKS`: spec의 블록 그대로인 문자열.
-  - `gitHookTarget(realTargetDir)`: `spawnSync('git', …, { cwd })`로 다음을 본다.
-    - `git rev-parse --show-toplevel`이 실패하면(git이 없거나 저장소가 아님) `{ kind: 'skip', label: 'git pre-commit', note: 'git 저장소가 아님' }`.
-    - 최상위 경로의 실제 경로가 대상과 다르면 `{ kind: 'notTopLevel', topLevel }`.
-    - `git config --get core.hooksPath`가 0으로 끝나면 `{ kind: 'skip', label: 'git pre-commit', note: 'core.hooksPath가 설정돼 있음' }`.
-    - 그 밖에는 `git rev-parse --git-path hooks/pre-commit`의 출력을 대상 기준 절대 경로로 바꿔 `{ kind: 'write', file }`. 출력이 cwd 기준 상대 경로라는 것은 확인했다(이 저장소에서 `.git/hooks/pre-commit`, worktree에서는 원래 저장소의 절대 경로).
-  - 실행하는 외부 명령은 이 세 가지뿐이다(R22).
+  - `gitPlace(realTargetDir)`: `git rev-parse --show-toplevel`로 대상이 git 저장소인지, 그 최상위 폴더인지 본다(R26). cli가 묻기 전에 부른다(3단계).
+  - `preCommitTarget(realTargetDir)`: `spawnSync('git', …, { cwd })`로 다음을 본다.
+    - `git rev-parse --git-path hooks/pre-commit`이 실패하면(git이 없거나 저장소가 아님) `{ note: 'git 저장소가 아님' }`.
+    - `git config --get core.hooksPath`가 0으로 끝나면 `{ note: 'core.hooksPath가 설정돼 있음' }`. 저장소인지 먼저 보는 이유: 저장소 밖에서는 이 명령이 전역 설정을 읽는다.
+    - 그 밖에는 `--git-path`의 출력을 대상 기준 절대 경로로 바꿔 `{ file }`. 출력이 cwd 기준 상대 경로라는 것은 확인했다(이 저장소에서 `.git/hooks/pre-commit`, worktree에서는 원래 저장소의 절대 경로).
+  - 실행하는 외부 명령은 `git rev-parse --show-toplevel`, `git rev-parse --git-path`, `git config --get` 세 가지뿐이다(R22).
 - `src/init.ts`:
   - `InitOptions`에 `lint?: { command: string | null }`을 더한다. 없으면 지금과 똑같이 동작한다. `command`가 `null`이면 `scripts/lint.sh`가 이미 있는 경우(R20)다.
   - `AGENTS.md` 다음에 `scripts/lint.sh`, git `pre-commit`, `.claude/settings.json`, `.codex/hooks.json` 순서로 처리한다. 앞의 것과 뒤의 둘은 기존 `createOnce`를 쓴다. `scripts/lint.sh`는 만든 뒤 `chmod 755`를 한다.
   - `pre-commit`은 새 함수로 쓴다. 이미 있으면(심볼릭 링크 포함, `lstat`) `skipped`와 "이미 있음"이다. 없으면 hook 폴더를 만들고 쓴 뒤 `chmod 755`를 한다. 이 파일만 `assertInsideTarget`을 거치지 않는다(R22). 결과의 `path`는 대상 안이면 상대 경로, 밖이면 절대 경로다.
-  - `notTopLevel`이면 lint hook 파일을 하나도 만들지 않는다. 결과에 그 사실을 실어 cli가 안내 줄을 쓰게 한다(R26).
-  - 대상이 최상위인지 보는 git 명령은 lint를 켰을 때만 실행한다. lint를 켜지 않은 `harness init`은 git을 부르지 않는다.
+  - R26(최상위 폴더가 아님)은 `init()`이 아니라 cli가 본다. 묻지 않아야 하므로 질문보다 먼저 알아야 하기 때문이다. 이때 cli는 `init()`에 `lint`를 넘기지 않는다. (구현 중 바꿈. 처음에는 `init()`이 결과에 실어 알리게 했다.)
+  - 대상이 최상위인지 보는 git 명령은 lint를 켤 수 있을 때(옵션, 터미널, `scripts/lint.sh` 있음)만 실행한다. 터미널이 아니고 옵션도 없는 `harness init`은 git을 부르지 않는다.
 - 테스트(새 파일 `test/lint.test.ts`):
   - R17: 명령이 `true`, `echo ok`, `echo out; echo err >&2; exit 3`, `false && true`인 `scripts/lint.sh`를 만든다. 대상의 하위 폴더에서 `sh ../scripts/lint.sh`로 실행해 stdout, stderr, 종료 코드를 본다. 실행 권한도 본다.
   - R18: 임시 git 저장소에서 명령 `false`로 만든 뒤 파일을 스테이지하고 `git commit`하면 0이 아닌 코드로 끝나고 커밋이 생기지 않는다. 명령 `true`면 커밋된다. `pre-commit`이 이미 있는 경우, `core.hooksPath`가 있는 경우, git이 아닌 폴더를 각각 본다.
   - R19: 만든 세 파일(`pre-commit`, `.claude/settings.json`, `.codex/hooks.json`)과 `lintScript`가 spec의 코드 블록과 같다. 기존 R3 테스트처럼 spec 파일에서 블록을 뽑아 비교한다. 이미 있는 파일은 내용과 `mtimeMs`가 그대로다.
   - R20: 첫 실행 뒤 `pre-commit`을 지우고 `command: null`로 다시 실행하면 그 파일만 `created`다. `scripts/lint.sh`는 `skipped`이고 내용이 그대로다.
   - R22: 임시 저장소에 worktree를 만들어 대상으로 하면 원래 저장소의 `.git/hooks/pre-commit`만 생기고 결과 경로가 절대 경로다. worktree 안에는 `.git/hooks`가 생기지 않는다.
-  - R26: 저장소의 하위 폴더를 대상으로 하면 lint hook 파일이 하나도 생기지 않는다.
+  - `command: null`인데 `scripts/lint.sh`가 없으면 오류이고 아무것도 쓰지 않는다(내부 오류 방지).
 
 ### 3. 묻기, 기본값 찾기, 출력 (R13, R14, R15, R16, R21, R23)
 - `src/lint.ts`에 `detectLintCommand(realTargetDir)`(R21)를 더한다. `package.json`을 읽어 `JSON.parse`한다. 파일이 없거나 읽지 못하거나 JSON이 아니거나 `scripts.lint`가 문자열이 아니면 `null`이다. `<pm>`은 `packageManager` 문자열의 `@` 앞부분이고, 없으면 잠금 파일 순서(`pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`)로 정하고, 그것도 없으면 `npm`이다.
@@ -80,6 +80,7 @@ Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/cli.md` (a
   - R15: `--lint`(기본값 있음/없음), `--lint-command "true"`, 두 옵션을 함께 준 경우를 본다. 실패하면 실행 전후 파일 목록이 같다.
   - R16: 터미널이 아닌 입력의 출력이 spec 예시와 같다.
   - R21: `packageManager`, 각 잠금 파일, 아무것도 없음, `scripts.lint` 없음, 깨진 JSON의 기본값을 본다.
+  - R26: 저장소의 하위 폴더를 대상으로 터미널 입력, `--lint`, `--lint-command`로 실행하면 묻지 않고 lint hook 파일이 하나도 생기지 않으며 안내 줄이 나온다.
   - R23: `y`로 만든 실행의 전체 출력이 spec 예시와 같다. 질문에 대한 입력은 화면에 다시 찍히지 않으므로 질문 문구 바로 뒤에 다음 출력이 붙는다. 이 점만 spec 예시와 다르게 비교한다.
   - R5: 우려 1대로 고친 예시와 비교한다.
   - bin: `harness init < /dev/null`을 자식 프로세스로 돌리면 0으로 끝나고 R16 안내가 나온다.

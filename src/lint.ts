@@ -1,0 +1,78 @@
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const LINT_SCRIPT_FILE = 'scripts/lint.sh';
+export const CLAUDE_SETTINGS_FILE = '.claude/settings.json';
+export const CODEX_HOOKS_FILE = '.codex/hooks.json';
+export const PRE_COMMIT_LABEL = 'git pre-commit';
+
+const COMMAND_PLACEHOLDER = '<lint 명령>';
+
+export const LINT_SCRIPT_TEMPLATE = `#!/bin/sh
+cd "$(dirname "$0")/.." || exit 2
+if output=$( (${COMMAND_PLACEHOLDER}) 2>&1 ); then
+  exit 0
+fi
+printf 'lint가 실패했습니다. 아래 오류를 고친 뒤 다시 끝내세요.\\n%s\\n' "$output" >&2
+exit 2
+`;
+
+export const PRE_COMMIT = `#!/bin/sh
+exec sh "$(git rev-parse --show-toplevel)/scripts/lint.sh"
+`;
+
+export const CLAUDE_SETTINGS = `{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "sh \\"$CLAUDE_PROJECT_DIR/scripts/lint.sh\\"" }
+        ]
+      }
+    ]
+  }
+}
+`;
+
+export const CODEX_HOOKS = `{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "sh \\"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/scripts/lint.sh\\"" }
+        ]
+      }
+    ]
+  }
+}
+`;
+
+export function lintScript(command: string): string {
+  return LINT_SCRIPT_TEMPLATE.replace(COMMAND_PLACEHOLDER, () => command);
+}
+
+function git(cwd: string, args: string[]): string | null {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  return result.status === 0 ? result.stdout.replace(/\r?\n$/, '') : null;
+}
+
+export type GitPlace = { repo: false } | { repo: true; topLevel: string; isTopLevel: boolean };
+
+export function gitPlace(realTargetDir: string): GitPlace {
+  const topLevel = git(realTargetDir, ['rev-parse', '--show-toplevel']);
+  if (topLevel === null) return { repo: false };
+  const realTopLevel = fs.realpathSync(topLevel);
+  return { repo: true, topLevel: realTopLevel, isTopLevel: realTopLevel === realTargetDir };
+}
+
+export type PreCommitTarget = { file: string } | { note: string };
+
+export function preCommitTarget(realTargetDir: string): PreCommitTarget {
+  const hookPath = git(realTargetDir, ['rev-parse', '--git-path', 'hooks/pre-commit']);
+  if (hookPath === null) return { note: 'git 저장소가 아님' };
+  if (git(realTargetDir, ['config', '--get', 'core.hooksPath']) !== null) {
+    return { note: 'core.hooksPath가 설정돼 있음' };
+  }
+  return { file: path.resolve(realTargetDir, hookPath) };
+}

@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { init, type InitResult } from '../src/init.ts';
+import {
+  CLAUDE_SETTINGS,
+  CODEX_HOOKS,
+  LINT_SCRIPT_TEMPLATE,
+  lintScript,
+  PRE_COMMIT,
+} from '../src/lint.ts';
+import { fakeSource, gitIn, gitRepo, isolateGit, specBlockAfter, tmpDir } from './helpers.ts';
+
+isolateGit();
+
+const GUIDE = 'lint가 실패했습니다. 아래 오류를 고친 뒤 다시 끝내세요.\n';
+
+const lintResults = (results: InitResult[]) => results.slice(8);
+
+function runLintScript(t: TestContext, command: string) {
+  const target = tmpDir(t, 'script');
+  fs.mkdirSync(path.join(target, 'scripts'));
+  fs.mkdirSync(path.join(target, 'sub'));
+  fs.writeFileSync(path.join(target, 'marker'), '');
+  fs.writeFileSync(path.join(target, 'scripts/lint.sh'), lintScript(command));
+  return spawnSync('sh', ['../scripts/lint.sh'], { cwd: path.join(target, 'sub'), encoding: 'utf8' });
+}
+
+const outcome = (r: ReturnType<typeof spawnSync>) => ({ status: r.status, stdout: r.stdout, stderr: r.stderr });
+
+test('R17: 성공하면 아무것도 출력하지 않고 0으로 끝난다', (t) => {
+  assert.deepEqual(outcome(runLintScript(t, 'true')), { status: 0, stdout: '', stderr: '' });
+  assert.deepEqual(outcome(runLintScript(t, 'echo ok; echo warn >&2')), { status: 0, stdout: '', stderr: '' });
+});
+
+test('R17: 실패하면 안내와 출력을 stderr에 쓰고 2로 끝난다', (t) => {
+  assert.deepEqual(outcome(runLintScript(t, 'echo out; echo err >&2; exit 3')), {
+    status: 2,
+    stdout: '',
+    stderr: `${GUIDE}out\nerr\n`,
+  });
+});
+
+test('R17: 이은 명령의 앞 명령 stderr도 안내 아래에 담는다', (t) => {
+  assert.deepEqual(outcome(runLintScript(t, 'echo first >&2 && false')), {
+    status: 2,
+    stdout: '',
+    stderr: `${GUIDE}first\n`,
+  });
+});
+
+test('R17: 하위 폴더에서 불러도 대상 루트에서 명령을 돌린다', (t) => {
+  assert.equal(runLintScript(t, 'test -f marker').status, 0);
+});
+
+test('R17: lint 명령에 $가 들어가도 그대로 넣는다', () => {
+  assert.ok(lintScript('echo $& $1').includes('if output=$( (echo $& $1) 2>&1 ); then\n'));
+});
+
+test('R19: 만드는 파일의 내용은 spec에 적힌 그대로다', () => {
+  assert.equal(LINT_SCRIPT_TEMPLATE, specBlockAfter('`scripts/lint.sh` (실행 권한 있음)'));
+  assert.equal(PRE_COMMIT, specBlockAfter('git `pre-commit` (실행 권한 있음)'));
+  assert.equal(CLAUDE_SETTINGS, specBlockAfter('`.claude/settings.json`\n```json'));
+  assert.equal(CODEX_HOOKS, specBlockAfter('`.codex/hooks.json`\n```json'));
+});
+
+test('R18, R19: git 저장소에 네 파일을 만들고 스크립트와 hook은 실행 권한이 있다', (t) => {
+  const target = gitRepo(t, 'repo');
+
+  const results = init({ targetDir: target, skillSourceDir: fakeSource(t), lint: { command: 'true' } });
+
+  assert.deepEqual(lintResults(results), [
+    { path: 'scripts/lint.sh', status: 'created' },
+    { path: '.git/hooks/pre-commit', status: 'created' },
+    { path: '.claude/settings.json', status: 'created' },
+    { path: '.codex/hooks.json', status: 'created' },
+  ]);
+  assert.equal(fs.readFileSync(path.join(target, 'scripts/lint.sh'), 'utf8'), lintScript('true'));
+  assert.equal(fs.readFileSync(path.join(target, '.git/hooks/pre-commit'), 'utf8'), PRE_COMMIT);
+  assert.equal(fs.readFileSync(path.join(target, '.claude/settings.json'), 'utf8'), CLAUDE_SETTINGS);
+  assert.equal(fs.readFileSync(path.join(target, '.codex/hooks.json'), 'utf8'), CODEX_HOOKS);
+  for (const file of ['scripts/lint.sh', '.git/hooks/pre-commit']) {
+    assert.equal(fs.statSync(path.join(target, file)).mode & 0o777, 0o755, file);
+  }
+});
+
+test('R18: lint가 실패하면 커밋이 실패하고, 성공하면 커밋된다', (t) => {
+  for (const [command, committed] of [
+    ['false', false],
+    ['true', true],
+  ] as const) {
+    const target = gitRepo(t, 'repo');
+    init({ targetDir: target, skillSourceDir: fakeSource(t), lint: { command } });
+    fs.writeFileSync(path.join(target, 'a.txt'), 'a\n');
+    gitIn(target, ['add', 'a.txt']);
+
+    const commit = gitIn(target, ['commit', '-q', '-m', 'a']);
+
+    assert.equal(commit.status === 0, committed, command);
+    assert.equal(gitIn(target, ['rev-parse', '--verify', '-q', 'HEAD']).status === 0, committed, command);
+    if (!committed) assert.ok(commit.stderr.startsWith(GUIDE), commit.stderr);
+  }
+});
+
+test('R18: pre-commit이 이미 있으면 건드리지 않는다', (t) => {
+  const target = gitRepo(t, 'repo');
+  const hook = path.join(target, '.git/hooks/pre-commit');
+  fs.writeFileSync(hook, '#!/bin/sh\nexit 0\n');
+
+  const results = init({ targetDir: target, skillSourceDir: fakeSource(t), lint: { command: 'true' } });
+
+  assert.deepEqual(lintResults(results)[1], { path: '.git/hooks/pre-commit', status: 'skipped', note: '이미 있음' });
+  assert.equal(fs.readFileSync(hook, 'utf8'), '#!/bin/sh\nexit 0\n');
+});
+
+test('R18: core.hooksPath가 있으면 git hook을 만들지 않는다', (t) => {
+  const target = gitRepo(t, 'repo');
+  gitIn(target, ['config', 'core.hooksPath', '.husky']);
+
+  const results = init({ targetDir: target, skillSourceDir: fakeSource(t), lint: { command: 'true' } });
+
+  assert.deepEqual(lintResults(results)[1], {
+    path: 'git pre-commit',
+    status: 'skipped',
+    note: 'core.hooksPath가 설정돼 있음',
+  });
+  assert.equal(fs.existsSync(path.join(target, '.husky')), false);
+  assert.equal(fs.existsSync(path.join(target, '.git/hooks/pre-commit')), false);
+});
+
+test('R18: git 저장소가 아니면 git hook만 건너뛴다', (t) => {
+  const target = tmpDir(t, 'plain');
+
+  const results = init({ targetDir: target, skillSourceDir: fakeSource(t), lint: { command: 'true' } });
+
+  assert.deepEqual(lintResults(results), [
+    { path: 'scripts/lint.sh', status: 'created' },
+    { path: 'git pre-commit', status: 'skipped', note: 'git 저장소가 아님' },
+    { path: '.claude/settings.json', status: 'created' },
+    { path: '.codex/hooks.json', status: 'created' },
+  ]);
+});
+
+test('R19: 에이전트 hook 파일이 이미 있으면 내용과 수정 시각이 그대로다', (t) => {
+  const target = tmpDir(t, 'plain');
+  fs.mkdirSync(path.join(target, '.claude'));
+  fs.mkdirSync(path.join(target, '.codex'));
+  fs.writeFileSync(path.join(target, '.claude/settings.json'), '{}\n');
+  fs.writeFileSync(path.join(target, '.codex/hooks.json'), '{"hooks":{}}\n');
+  const before = ['.claude/settings.json', '.codex/hooks.json'].map((f) => fs.statSync(path.join(target, f)).mtimeMs);
+
+  const results = init({ targetDir: target, skillSourceDir: fakeSource(t), lint: { command: 'true' } });
+
+  assert.deepEqual(lintResults(results).slice(2), [
+    { path: '.claude/settings.json', status: 'skipped', note: '이미 있음' },
+    { path: '.codex/hooks.json', status: 'skipped', note: '이미 있음' },
+  ]);
+  assert.equal(fs.readFileSync(path.join(target, '.claude/settings.json'), 'utf8'), '{}\n');
+  assert.equal(fs.readFileSync(path.join(target, '.codex/hooks.json'), 'utf8'), '{"hooks":{}}\n');
+  const after = ['.claude/settings.json', '.codex/hooks.json'].map((f) => fs.statSync(path.join(target, f)).mtimeMs);
+  assert.deepEqual(after, before);
+});
+
+test('R20: scripts/lint.sh가 있으면 빠진 hook만 만들고 스크립트는 그대로다', (t) => {
+  const target = gitRepo(t, 'repo');
+  const source = fakeSource(t);
+  init({ targetDir: target, skillSourceDir: source, lint: { command: 'true' } });
+  fs.writeFileSync(path.join(target, 'scripts/lint.sh'), '#!/bin/sh\nmy own\n');
+  fs.rmSync(path.join(target, '.git/hooks/pre-commit'));
+
+  const results = init({ targetDir: target, skillSourceDir: source, lint: { command: null } });
+
+  assert.deepEqual(lintResults(results), [
+    { path: 'scripts/lint.sh', status: 'skipped', note: '이미 있음' },
+    { path: '.git/hooks/pre-commit', status: 'created' },
+    { path: '.claude/settings.json', status: 'skipped', note: '이미 있음' },
+    { path: '.codex/hooks.json', status: 'skipped', note: '이미 있음' },
+  ]);
+  assert.equal(fs.readFileSync(path.join(target, 'scripts/lint.sh'), 'utf8'), '#!/bin/sh\nmy own\n');
+});
+
+test('R20: scripts/lint.sh도 명령도 없으면 오류로 끝난다', (t) => {
+  const target = tmpDir(t, 'plain');
+
+  assert.throws(
+    () => init({ targetDir: target, skillSourceDir: fakeSource(t), lint: { command: null } }),
+    /scripts\/lint\.sh가 없는데 lint 명령도 없습니다/,
+  );
+  assert.equal(fs.existsSync(path.join(target, 'scripts')), false);
+});
+
+test('R22: worktree가 대상이면 원래 저장소의 hook 폴더에만 쓰고 절대 경로로 보고한다', (t) => {
+  const main = gitRepo(t, 'main');
+  gitIn(main, ['commit', '-q', '--allow-empty', '-m', 'init']);
+  const worktree = path.join(tmpDir(t, 'wt-parent'), 'wt');
+  assert.equal(gitIn(main, ['worktree', 'add', '-q', worktree]).status, 0);
+  const realWorktree = fs.realpathSync(worktree);
+
+  const results = init({ targetDir: realWorktree, skillSourceDir: fakeSource(t), lint: { command: 'true' } });
+
+  const hook = path.join(main, '.git/hooks/pre-commit');
+  assert.deepEqual(lintResults(results)[1], { path: hook, status: 'created' });
+  assert.equal(fs.readFileSync(hook, 'utf8'), PRE_COMMIT);
+  assert.equal(fs.statSync(path.join(realWorktree, '.git')).isFile(), true);
+});
+
+test('lint를 주지 않으면 lint hook 파일을 만들지 않는다', (t) => {
+  const target = gitRepo(t, 'repo');
+
+  const results = init({ targetDir: target, skillSourceDir: fakeSource(t) });
+
+  assert.equal(results.length, 8);
+  for (const file of ['scripts', '.claude/settings.json', '.codex', '.git/hooks/pre-commit']) {
+    assert.equal(fs.existsSync(path.join(target, file)), false, file);
+  }
+});

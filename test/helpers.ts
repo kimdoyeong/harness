@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -44,4 +45,31 @@ export function fakeInput(text: string, isTTY: boolean): PassThrough & { isTTY: 
   const input = Object.assign(new PassThrough(), { isTTY });
   input.end(text);
   return input;
+}
+
+export function isolateGit(): void {
+  process.env.GIT_CONFIG_GLOBAL = '/dev/null';
+  process.env.GIT_CONFIG_NOSYSTEM = '1';
+}
+
+export function gitIn(cwd: string, args: string[]) {
+  return spawnSync('git', ['-c', 'user.name=harness', '-c', 'user.email=harness@example.com', ...args], {
+    cwd,
+    encoding: 'utf8',
+  });
+}
+
+export function gitRepo(t: TestContext, name: string): string {
+  const dir = tmpDir(t, name);
+  const result = gitIn(dir, ['init', '-q']);
+  if (result.status !== 0) throw new Error(result.stderr);
+  return dir;
+}
+
+export function specBlockAfter(marker: string): string {
+  const spec = fs.readFileSync(path.join(repoRoot, 'docs/specs/cli.md'), 'utf8');
+  const at = spec.indexOf(marker);
+  if (at === -1) throw new Error(`spec에서 "${marker}"를 찾지 못했습니다`);
+  const start = spec.indexOf('\n', spec.indexOf('```', at)) + 1;
+  return `${spec.slice(start, spec.indexOf('\n```', start))}\n`;
 }
