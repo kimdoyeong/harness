@@ -3,7 +3,7 @@
 단계: **Maintain** (2026-11-29부터)
 
 ## 배포된 것
-- `main`에 `lint-hook-option`을 머지했다(`b8c799d`, 2026-11-29). 원격에는 push하지 않았다.
+- `main`에 `lint-hook-option`을 머지했다(`b8c799d`, 2026-11-29). 같은 날 `origin/main`에 push했다.
 - npm에 게시하지 않는다. `harness` 명령은 전역 링크(`pnpm add --global link:<저장소 경로>`)라서 머지한 내용이 바로 반영된다. `harness --help`의 첫 줄이 `사용법: harness init [--lint | --lint-command <명령>]`인 것을 확인했다.
 - 이 저장소에 lint hook을 켰다.
   - 커밋된 것: `scripts/lint.sh`(명령 `pnpm run lint`), `.claude/settings.json`, `.codex/hooks.json`.
