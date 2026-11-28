@@ -1,0 +1,137 @@
+# Plan: lint hook 강제 옵션
+Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/cli.md` (approved 2026-11-27). Intent: `docs/lint-hook-option/intent.md`.
+
+## 확인이 필요한 우려 사항
+1~5는 spec을 고쳐야 하는 것이다. 결정되면 같은 커밋에서 spec을 고치고 spec을 다시 승인받는다.
+
+1. **spec의 기본 실행 예시가 새 동작과 맞지 않는다.** "빈 프로젝트에서 실행"과 "다시 실행" 예시에는 질문이 없다. 그런데 R13에 따라 터미널에서 `harness init`을 실행하면 항상 lint 질문이 먼저 나온다. 터미널이 아닌 곳에서 실행하면 R16의 안내 줄이 끝에 붙는다. 이 두 예시를 기준으로 하는 R5 테스트를 지금 모양 그대로는 만족시킬 수 없다.
+   - 제안: 두 예시의 맨 위에 질문 줄을 넣고 Enter(아니오)로 답한 모습으로 고친다. R5 테스트는 터미널로 표시한 가짜 입력에 빈 답을 준다. README의 같은 예시도 고친다.
+2. **lint 명령 질문에 빈 답을 했을 때의 문구가 spec에 없다(R14).** R14는 기본값이 없는데 빈 답을 하면 "그 사실을 출력한다"고만 적었다.
+   - 제안: 출력 끝에 `lint 명령을 입력하지 않아 lint hook을 만들지 않았습니다.`를 쓴다. spec의 "lint hook: 터미널에서 묻는 경우"에 이 경우의 예시를 더한다.
+3. **R15와 R20이 겹치는 경우.** `scripts/lint.sh`가 이미 있는데 `--lint`를 줬고 `package.json`에 `scripts.lint`가 없을 때다. R15를 따르면 오류(1)로 끝나야 하고, R20을 따르면 명령이 필요 없으니 빠진 hook을 만들어야 한다. `--lint-command`를 줬는데 `scripts/lint.sh`가 이미 있는 경우도 같다. 그 명령은 쓰이지 않는다.
+   - 제안: R20을 앞세운다. `scripts/lint.sh`가 있으면 옵션과 상관없이 명령을 찾지 않고 빠진 hook만 만든다. `scripts/lint.sh`는 `skipped`로 표시되므로 주어진 명령이 쓰이지 않았다는 것이 출력에 드러난다. R15에 "`scripts/lint.sh`가 없을 때"라는 조건을 더한다. 같은 자리에 "`--lint-command`의 값에 줄바꿈이 있으면 사용법 오류"도 더한다. 그런 명령은 `scripts/lint.sh`를 깨뜨린다.
+4. **대상이 git 저장소의 최상위 폴더가 아니면 세 hook이 모두 엉뚱한 곳을 본다.** 예: 모노레포의 `packages/web`에서 `harness init`을 실행한 경우다. `pre-commit`과 Codex hook은 `git rev-parse --show-toplevel`(저장소 최상위)의 `scripts/lint.sh`를 부른다. 그런데 파일은 `packages/web/scripts/lint.sh`에 생기므로 커밋할 때마다 "파일 없음"으로 실패한다. spec은 이 경우를 다루지 않는다.
+   - 제안: 대상이 git 저장소 안에 있지만 최상위 폴더가 아니면 lint hook 파일을 하나도 만들지 않는다. 출력 끝에 `lint hook을 만들지 않았습니다. 대상이 git 저장소의 최상위 폴더가 아닙니다(<최상위 경로>).`를 쓴다. 이때 `--lint`나 `--lint-command`를 줬어도 오류로 끝내지 않는다. 묻지도 않는다. 요구사항 R26으로 더한다.
+   - 다른 안: 세 hook이 대상 폴더의 경로를 직접 품게 한다. 경로가 파일에 박혀 폴더를 옮기면 깨지고, Claude Code의 `$CLAUDE_PROJECT_DIR`도 세션을 연 폴더에 따라 달라진다.
+5. **`scripts/lint.sh`가 여러 명령을 이은 lint 명령에서 stderr 일부를 놓친다.** spec의 `output=$(<lint 명령> 2>&1)`에서 `2>&1`은 마지막 명령에만 걸린다. 예를 들어 `eslint . && tsc`라면 `eslint`의 stderr가 `output`에 들어가지 않고 바로 흘러나온다. 실패 시 에이전트가 받는 내용의 순서가 섞이고, 안내 줄보다 먼저 나온다.
+   - 제안: spec의 스크립트를 `output=$( (<lint 명령>) 2>&1 )`로 고친다. 명령 전체를 하위 셸로 묶는다.
+6. **작업 트리에 내가 만들지 않은 변경이 있다.** `package.json`에 `"dependencies": {"harness": "link:"}`가 더해졌고, `pnpm-lock.yaml`이 바뀌었고, `pnpm-workspace.yaml`(`overrides: harness: link:.`)이 새로 생겼다. 저장소가 자기 자신을 의존성으로 거는 모양이라, 전역 링크를 시도하다 생긴 것으로 보인다.
+   - 제안: 이 세 파일은 이번 커밋들에 넣지 않고 그대로 둔다. 필요한 변경인지, 되돌려도 되는지 알려 주세요.
+7. **R24(실제 에이전트 세션 확인)는 모델을 호출하고, Codex는 사용자가 직접 신뢰해야 한다.** Claude Code는 `claude -p`로 열면 폴더를 신뢰한 것으로 보고 hook을 돌리므로 내가 실행할 수 있다. 다만 사용자 계정으로 모델을 부르는 비용이 든다. Codex는 프로젝트 신뢰와 `/hooks`의 hook 신뢰가 필요하다. `--dangerously-bypass-hook-trust`로 건너뛸 수는 있지만 이름 그대로 위험한 옵션이다.
+   - 제안: Claude Code는 내가 임시 프로젝트에서 `claude -p` 1회로 확인한다(실행 전에 명령을 보여 주고 승인받는다). Codex는 임시 프로젝트를 준비해 경로를 알려 드리면 사용자가 직접 신뢰하고 실행한다.
+8. **단계마다 브랜치를 나누지 않으려 한다.** 지난 주기와 같다. 단계가 순서대로 이어지고, 대부분 같은 파일(`src/cli.ts`, `src/init.ts`)을 고친다.
+   - 제안: `lint-hook-option` 브랜치 하나에서 단계마다 커밋 하나씩 만들고, 각 커밋에 그 단계의 테스트를 넣는다.
+2026-11-29 사용자 결정: 1~8 모두 제안대로 한다. 우려 4는 hook을 만들지 않는 쪽(R26), 우려 6은 세 파일을 커밋에서 빼고 두는 쪽, 우려 7은 Claude Code는 내가 `claude -p`로 1회, Codex는 사용자가 직접 확인하는 쪽이다.
+
+## 구현 단계
+공통: 지금처럼 Node 내장 모듈만 쓴다. 새로 쓰는 것은 `node:readline`(질문)과 `node:child_process`의 `spawnSync`(git 명령)다. 주석은 쓰지 않는다(`local/no-comments`). git을 부르는 테스트는 사용자의 전역 git 설정에 영향받지 않게 `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`을 주고, 커밋 작성자는 `-c user.name=… -c user.email=…`로 준다.
+
+### 0. spec 고치기 (우려 1~5)
+- 결정된 대로 `docs/specs/cli.md`를 고친다: 기본 실행 예시 두 개, R14 문구와 예시, R15 조건, R26 추가, `scripts/lint.sh` 블록. 결정 사항에 날짜와 이유를 남긴다.
+- 다시 승인받은 뒤 1단계를 시작한다.
+
+### 1. 인자와 실행 모양 (R9, R15의 인자 부분)
+- `src/cli.ts`:
+  - `parseArgs`의 옵션에 `lint`(boolean)와 `lint-command`(string)를 더한다. `--lint-command`에 값이 없으면 `parseArgs`가 던지므로 지금처럼 사용법 오류(1)가 된다. 값이 빈 문자열이거나 줄바꿈이 있어도 사용법 오류다.
+  - `--lint`나 `--lint-command`가 있는데 `init`이 없으면(`harness --lint`) 사용법 오류다. 지금은 위치 인자가 없으면 도움말을 출력하므로, 도움말은 "인자가 아예 없음" 또는 `--help`일 때만 출력하도록 바꾼다.
+  - `USAGE_LINE`과 `HELP`를 spec의 "도움말" 그대로 바꾼다.
+  - `run()`을 `async`로 바꾸고 `Promise<number>`를 돌려준다. `RunOptions`에 `stdin: NodeJS.ReadableStream & { isTTY?: boolean }`을 더하고, `Output`에 `isTTY?: boolean`을 더한다.
+- `bin/harness.ts`: `process.exitCode = await run({ …, stdin: process.stdin })`.
+- 테스트(`test/cli.test.ts`): 기존 테스트를 `await run(…)`으로 바꾼다. 도움말 문구를 바꾼다. 새 경우로 `--lint-command`(값 없음), `--lint-command ""`, `harness --lint`(init 없음)가 모두 1로 끝나는지 본다.
+
+### 2. lint hook 파일 만들기 (R17, R18, R19, R20, R22, R26)
+- 새 파일 `src/lint.ts`:
+  - `lintScript(command)`: spec의 `scripts/lint.sh` 블록에 명령을 넣은 문자열.
+  - `PRE_COMMIT`, `CLAUDE_SETTINGS`, `CODEX_HOOKS`: spec의 블록 그대로인 문자열.
+  - `gitHookTarget(realTargetDir)`: `spawnSync('git', …, { cwd })`로 다음을 본다.
+    - `git rev-parse --show-toplevel`이 실패하면(git이 없거나 저장소가 아님) `{ kind: 'skip', label: 'git pre-commit', note: 'git 저장소가 아님' }`.
+    - 최상위 경로의 실제 경로가 대상과 다르면 `{ kind: 'notTopLevel', topLevel }`.
+    - `git config --get core.hooksPath`가 0으로 끝나면 `{ kind: 'skip', label: 'git pre-commit', note: 'core.hooksPath가 설정돼 있음' }`.
+    - 그 밖에는 `git rev-parse --git-path hooks/pre-commit`의 출력을 대상 기준 절대 경로로 바꿔 `{ kind: 'write', file }`. 출력이 cwd 기준 상대 경로라는 것은 확인했다(이 저장소에서 `.git/hooks/pre-commit`, worktree에서는 원래 저장소의 절대 경로).
+  - 실행하는 외부 명령은 이 세 가지뿐이다(R22).
+- `src/init.ts`:
+  - `InitOptions`에 `lint?: { command: string | null }`을 더한다. 없으면 지금과 똑같이 동작한다. `command`가 `null`이면 `scripts/lint.sh`가 이미 있는 경우(R20)다.
+  - `AGENTS.md` 다음에 `scripts/lint.sh`, git `pre-commit`, `.claude/settings.json`, `.codex/hooks.json` 순서로 처리한다. 앞의 것과 뒤의 둘은 기존 `createOnce`를 쓴다. `scripts/lint.sh`는 만든 뒤 `chmod 755`를 한다.
+  - `pre-commit`은 새 함수로 쓴다. 이미 있으면(심볼릭 링크 포함, `lstat`) `skipped`와 "이미 있음"이다. 없으면 hook 폴더를 만들고 쓴 뒤 `chmod 755`를 한다. 이 파일만 `assertInsideTarget`을 거치지 않는다(R22). 결과의 `path`는 대상 안이면 상대 경로, 밖이면 절대 경로다.
+  - `notTopLevel`이면 lint hook 파일을 하나도 만들지 않는다. 결과에 그 사실을 실어 cli가 안내 줄을 쓰게 한다(R26).
+  - 대상이 최상위인지 보는 git 명령은 lint를 켰을 때만 실행한다. lint를 켜지 않은 `harness init`은 git을 부르지 않는다.
+- 테스트(새 파일 `test/lint.test.ts`):
+  - R17: 명령이 `true`, `echo ok`, `echo out; echo err >&2; exit 3`, `false && true`인 `scripts/lint.sh`를 만든다. 대상의 하위 폴더에서 `sh ../scripts/lint.sh`로 실행해 stdout, stderr, 종료 코드를 본다. 실행 권한도 본다.
+  - R18: 임시 git 저장소에서 명령 `false`로 만든 뒤 파일을 스테이지하고 `git commit`하면 0이 아닌 코드로 끝나고 커밋이 생기지 않는다. 명령 `true`면 커밋된다. `pre-commit`이 이미 있는 경우, `core.hooksPath`가 있는 경우, git이 아닌 폴더를 각각 본다.
+  - R19: 만든 세 파일(`pre-commit`, `.claude/settings.json`, `.codex/hooks.json`)과 `lintScript`가 spec의 코드 블록과 같다. 기존 R3 테스트처럼 spec 파일에서 블록을 뽑아 비교한다. 이미 있는 파일은 내용과 `mtimeMs`가 그대로다.
+  - R20: 첫 실행 뒤 `pre-commit`을 지우고 `command: null`로 다시 실행하면 그 파일만 `created`다. `scripts/lint.sh`는 `skipped`이고 내용이 그대로다.
+  - R22: 임시 저장소에 worktree를 만들어 대상으로 하면 원래 저장소의 `.git/hooks/pre-commit`만 생기고 결과 경로가 절대 경로다. worktree 안에는 `.git/hooks`가 생기지 않는다.
+  - R26: 저장소의 하위 폴더를 대상으로 하면 lint hook 파일이 하나도 생기지 않는다.
+
+### 3. 묻기, 기본값 찾기, 출력 (R13, R14, R15, R16, R21, R23)
+- `src/lint.ts`에 `detectLintCommand(realTargetDir)`(R21)를 더한다. `package.json`을 읽어 `JSON.parse`한다. 파일이 없거나 읽지 못하거나 JSON이 아니거나 `scripts.lint`가 문자열이 아니면 `null`이다. `<pm>`은 `packageManager` 문자열의 `@` 앞부분이고, 없으면 잠금 파일 순서(`pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`)로 정하고, 그것도 없으면 `npm`이다.
+- `src/cli.ts`의 `init` 처리 순서:
+  1. 대상에 `scripts/lint.sh`가 있으면 `lint = { command: null }`(R20, 우려 3)이다.
+  2. 아니면 `--lint-command`가 있으면 그 명령이다.
+  3. 아니면 `--lint`가 있으면 `detectLintCommand`다. `null`이면 spec 문구를 stderr에 쓰고 1로 끝낸다. 이때 파일은 아무것도 쓰지 않는다.
+  4. 아니면 `stdin.isTTY && stdout.isTTY`일 때 묻는다(R13, R14).
+  5. 그 밖에는 lint 없이 진행하고, 끝에 R16 안내를 쓴다.
+- 질문: `readline.createInterface({ input: stdin, terminal: false })`의 비동기 반복자로 한 줄씩 읽는다. 질문 문구는 `stdout.write`로 쓴다. 반복자를 쓰는 이유: 가짜 입력에 두 줄을 한꺼번에 넣어도 줄을 잃지 않는다. 입력이 끝나면(Ctrl-D) 빈 답으로 본다. 다 읽으면 `close()`해서 프로세스가 stdin 때문에 끝나지 않는 일을 막는다.
+- 출력 끝부분: 빈 줄 하나를 두고 다음 줄들을 차례로 쓴다. `AGENTS.md`를 만들었으면 "다음: …"이다. lint hook 파일을 하나라도 만들었으면 신뢰 안내다(R23). R16, R14(우려 2), R26(우려 4)의 안내 중 해당하는 것을 쓴다.
+- 테스트(`test/cli.test.ts`):
+  - 가짜 stdin은 `PassThrough`에 `isTTY = true`를 붙이고 답을 미리 써 둔다. stdout은 `capture()`에 `isTTY: true`를 붙인다.
+  - R13: `y` + 빈 답(기본값 있음), `Y`, `yes`, `n`, 빈 답, 입력 끝(EOF)의 출력과 파일 목록을 본다. 질문은 터미널이 아니면 나오지 않는다.
+  - R14: 기본값이 없을 때 `y` + 빈 답이면 안내 줄만 나오고 lint hook 파일이 없다. `y` + `make lint`면 그 명령이 `scripts/lint.sh`에 들어간다.
+  - R15: `--lint`(기본값 있음/없음), `--lint-command "true"`, 두 옵션을 함께 준 경우를 본다. 실패하면 실행 전후 파일 목록이 같다.
+  - R16: 터미널이 아닌 입력의 출력이 spec 예시와 같다.
+  - R21: `packageManager`, 각 잠금 파일, 아무것도 없음, `scripts.lint` 없음, 깨진 JSON의 기본값을 본다.
+  - R23: `y`로 만든 실행의 전체 출력이 spec 예시와 같다. 질문에 대한 입력은 화면에 다시 찍히지 않으므로 질문 문구 바로 뒤에 다음 출력이 붙는다. 이 점만 spec 예시와 다르게 비교한다.
+  - R5: 우려 1대로 고친 예시와 비교한다.
+  - bin: `harness init < /dev/null`을 자식 프로세스로 돌리면 0으로 끝나고 R16 안내가 나온다.
+
+### 4. README와 이 저장소에 적용 (R10, R25)
+- `README.md`의 "사용" 절에 질문 예시, `--lint`와 `--lint-command`, 만들어지는 lint hook 파일, 사용자가 직접 할 신뢰 두 가지를 더한다. 다시 실행했을 때의 표에 lint hook 파일 줄을 더한다.
+- R25: 이 저장소에서 `harness init --lint`를 실행한다. 만들어지는 것은 `scripts/lint.sh`(명령 `pnpm run lint`), `.git/hooks/pre-commit`, `.claude/settings.json`, `.codex/hooks.json`이다. 그다음 `src/`의 파일 하나에 주석을 넣고 커밋해 본다. `local/no-comments` 때문에 커밋이 실패하는 출력과 종료 코드를 남기고, 주석은 되돌린다. 그 뒤 세 파일(`.git/hooks/pre-commit`은 커밋되지 않는다)을 커밋한다. 이 커밋부터 이 저장소의 커밋은 매번 lint를 돈다.
+  - 이 저장소의 `.claude/settings.json`에 `Stop` hook이 생기므로, 이 저장소를 신뢰한 Claude Code 세션은 그 뒤 턴을 끝낼 때마다 `pnpm run lint`를 돌린다. 의도한 동작이다.
+
+### 5. 실제 에이전트 확인 (R24)과 마무리
+- 우려 7의 결정대로 한다.
+  - Claude Code: 임시 프로젝트를 만든다. `package.json`에 `"lint": "node lint.mjs"`를 두는데, 이 스크립트는 `src/a.txt`에 `TODO`가 있으면 실패한다. `harness init --lint`를 실행하고 `git init`을 한 뒤, `claude -p "src/a.txt에 TODO 한 줄을 더하고 끝내"`를 1회 실행한다. 세션 기록에서 lint 실패를 받고 다시 고친 흔적을 찾는다.
+  - Codex: 같은 프로젝트를 하나 더 만들어 경로를 알려 드린다. 사용자가 신뢰하고 실행한 결과를 받는다.
+- Test 단계의 "끝난 뒤 한 번 더": 구현 맥락을 모르는 하위 에이전트에게 바꾼 흐름(터미널에서 `y`, `--lint`, worktree)과 이웃한 흐름 두 개(lint 없이 `harness init`, 다시 실행)를 돌려 보고 보고만 하게 한다.
+
+## 바뀌는 파일
+| 파일 | 변경 | 단계 |
+|---|---|---|
+| `docs/specs/cli.md` | 우려 1~5 반영, R26 추가 | 0 |
+| `src/cli.ts` | 옵션, async, 묻기, 출력 끝부분 | 1, 3 |
+| `bin/harness.ts` | `await run`, stdin 전달 | 1 |
+| `src/lint.ts` | 새로 만듦: 파일 내용, git 확인, 기본값 찾기 | 2, 3 |
+| `src/init.ts` | lint hook 파일 처리 | 2 |
+| `test/cli.test.ts` | async로 바꿈, 새 경우 | 1, 3 |
+| `test/lint.test.ts` | 새로 만듦 | 2, 3 |
+| `test/helpers.ts` | 가짜 TTY 입력, 임시 git 저장소 도우미 | 2, 3 |
+| `README.md` | 사용법 | 4 |
+| `scripts/lint.sh`, `.claude/settings.json`, `.codex/hooks.json` | 이 저장소에 새로 생김(R25) | 4 |
+| `docs/lint-hook-option/plan.md` | 구현이 달라지면 같은 커밋에서 고침 | 모두 |
+
+`.claude/skills/`와 `.agents/skills/`의 스킬은 고치지 않는다.
+
+## 리스크
+- **`run()`이 async가 된다:** 모든 cli 테스트와 `bin/harness.ts`가 바뀐다. 동작은 같아야 하므로 기존 테스트의 기대값은 우려 1의 예시 변경 말고는 바꾸지 않는다.
+- **readline이 실제 터미널에서 다르게 보일 수 있다:** 가짜 입력 테스트로는 화면에 찍히는 모양을 확인할 수 없다. 4단계에서 이 저장소나 임시 폴더에서 실제로 실행해 질문, 입력 표시, Ctrl-D, Ctrl-C를 손으로 확인하고 출력을 남긴다.
+- **사용자의 git 설정이 테스트에 섞일 수 있다:** 전역 `core.hooksPath`, 커밋 서명, 템플릿 폴더 같은 것이다. 테스트에서는 `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`로 막는다. 실제 실행에서는 그 설정을 존중하는 것이 맞다. 예를 들어 전역 `core.hooksPath`가 있으면 `skipped`다.
+- **lint 명령을 그대로 셸 스크립트에 넣는다:** 따옴표나 괄호가 맞지 않는 명령을 입력하면 `scripts/lint.sh`가 문법 오류로 실패하고, 그 결과 커밋도 막힌다. 입력한 사람이 쓴 명령이고 파일 하나만 고치면 되므로 검사하지 않는다. 줄바꿈이 든 `--lint-command`는 사용법 오류로 막는다.
+- **이 저장소의 커밋이 느려진다:** 4단계 이후 커밋마다 `pnpm run lint`가 돈다. 지금 `eslint .`은 몇 초 걸린다.
+- **버린 대안:** lint 결정을 `init()` 안에서 묻기. `init()`은 지금 출력을 하지 않는 순수한 파일 작업이라 테스트가 쉽다. 묻는 일은 cli에 두고 `init()`에는 결정만 넘긴다.
+
+## 되돌리는 방법
+- 머지 전: 브랜치를 버린다. `git switch main && git branch -D lint-hook-option`.
+- 머지 후: 머지 커밋을 되돌린다. `git revert -m 1 <머지 커밋>`.
+- 이 저장소의 lint hook(4단계)만 끄기: `rm .git/hooks/pre-commit`. 커밋된 `scripts/lint.sh`, `.claude/settings.json`, `.codex/hooks.json`은 되돌리는 커밋으로 지운다. `.git/hooks/pre-commit`은 커밋되지 않으므로 `git revert`로는 지워지지 않는다. 따로 지운다.
+- 되돌릴 수 없는 변경은 없다. 운영 DB, 배포, 레지스트리 게시가 없다.
+
+## 성공 기준
+- spec의 R13~R26 확인 방법을 모두 통과한다. 자동 테스트가 있는 것은 `pnpm test` 출력으로, 수동인 R24, R25는 명령 출력과 세션 기록으로 확인한다.
+- `pnpm test`가 통과한다(타입 검사, 린트, 테스트, `src/` 줄 커버리지 90% 이상). 기존 테스트 37개는 async 변경과 우려 1의 예시 변경 말고는 기대값을 바꾸지 않는다.
+- 남길 증거는 이 파일 아래에 붙인다(브랜치에 커밋된다).
+  - `pnpm test`의 마지막 출력.
+  - 실제 터미널에서 `harness init`으로 질문에 답한 화면 출력.
+  - R25 커밋 실패 출력.
+  - R24 Claude Code 세션 기록 요약과 Codex 결과.
+- 배포 뒤 intent의 성공 기준 확인: 이 저장소에서 실제 작업하는 동안 lint 오류가 있는 커밋이 막히는지, Claude Code 세션이 lint 실패로 이어지는지를 `docs/STATUS.md`에 남긴다.
