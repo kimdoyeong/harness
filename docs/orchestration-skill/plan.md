@@ -167,4 +167,13 @@ Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/cli.md`, `
 | 사소: cli spec이 이전 주기의 문구 셋을 STATUS로 "미뤘다"고 했지만 아직 적지 않았다. | "Maintain 단계에서 남긴다"로 고쳤다. |
 | 사소: README의 `auto_review` 괄호가 반대 뜻으로 읽힌다. | 괄호를 "자동으로 승인하는 설정" 뒤로 옮겼다. |
 
-남은 위험: 실제 세션(R11)은 검토 전의 스킬로 돌렸다. heredoc 보고, lint hook이 있을 때 하나씩 맡기기는 실제 세션으로 확인하지 않았다.
+### 고친 뒤 다시 돌린 실제 세션 (1)
+사용자가 머지 전에 세션 (1)을 한 번 더 돌리기로 했다(2026-11-29). 하나씩 맡기기도 함께 보려고 연습용 저장소에 아무것도 하지 않는 `scripts/lint.sh`(`exit 0`)를 넣었다. hook 설정 파일은 넣지 않아 hook은 돌지 않는다. 호출 수는 처음과 같다(부모 Claude Code 1, Codex 2). 기록은 세션 임시 폴더의 `evidence/session1b-parent.txt`다.
+
+- 연습용 저장소에는 표식이 생기기 전의 스킬이 설치되어 있었다. `harness init`을 실행하자 `skipped    .claude/skills/orchestration/ (harness가 설치한 스킬이 아님)`가 나왔다(R31대로). 폴더를 지우고 다시 실행하자 `created`로 설치되었다. 표식 전의 설치본은 이 브랜치의 연습용 폴더에만 있다.
+- 부모가 orchestration 스킬을 스스로 불렀다. lint hook 검사가 "lint hook 있음"으로 나오자 "폴더의 lint hook 때문에 동시에 파일을 고치지 않습니다"라고 알렸다. 그 뒤 Codex `p1b-fix-math`를 띄워 끝나고 정리한 다음, `p1b-fix-greet`를 띄웠다.
+- 작업 글은 두 번 모두 `<<'TASK'` heredoc으로 보냈다. 작업 글에는 실제 부모 주소 `t3z`, 브랜치·절차 금지 줄, `<<'REPORT'` 보고 명령이 들어 있었다. 준비 대기(`--timeout 30`)는 몇 초 안에 `idle`로 돌아왔다. 이 폴더는 이미 신뢰한 상태라 신뢰 창이 뜨지 않았다.
+- 두 Codex는 보고를 `hc send t3z "$(cat <<'REPORT' … REPORT
+)"`로 보냈다. 각각 샌드박스에 한 번 막힌 뒤 `require_escalated`로 다시 실행했고, `auto_review`가 승인했다. 보고는 글자 그대로 도착했다.
+- 부모는 `git diff`와 `sh test.sh`(`ok`, 0)를 직접 실행한 뒤 이 세션에 `<<'REPORT'`로 보고했다. `sleep`은 쓰지 않았다. 끝난 뒤 부모가 띄운 터미널은 남지 않았다.
+- 이 세션도 직접 확인했다: `git diff --stat`은 `math.js`, `greet.js` 한 줄씩, `sh test.sh`는 `ok`(0), HEAD는 그대로였다.
