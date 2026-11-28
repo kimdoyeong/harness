@@ -2,9 +2,26 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { CODEX_SKILL_DEST, init, SKILL_DEST, WriteError, type InitResult } from '../src/init.ts';
+import {
+  CODEX_SKILL_DEST,
+  hasHarnessMark,
+  init,
+  ORCHESTRATION_DEST,
+  SKILL_DEST,
+  WriteError,
+  type InitResult,
+} from '../src/init.ts';
 import { AGENTS_MD, extractStatusTemplate } from '../src/templates.ts';
-import { fakeSource, hashes, realSkillDir, repoRoot, tmpDir } from './helpers.ts';
+import {
+  FAKE_ORCHESTRATION,
+  fakeOrchestration,
+  fakeSource,
+  hashes,
+  realOrchestrationDir,
+  realSkillDir,
+  repoRoot,
+  tmpDir,
+} from './helpers.ts';
 
 const skillResults = (results: InitResult[]) => results.filter((r) => r.path.startsWith(SKILL_DEST));
 
@@ -116,6 +133,154 @@ test('R8: 원본과 대상이 같은 폴더면 unchanged이고 내용이 그대�
 
   assert.deepEqual(hashes(source), before);
   assert.deepEqual(skillResults(results).map((r) => r.status), ['unchanged', 'unchanged']);
+});
+
+test('R27: orchestration 원본을 Claude Code용 폴더에만, ai-sdlc 다음에 만든다', (t) => {
+  const source = fakeSource(t);
+  const orchestration = fakeOrchestration(t);
+  fs.writeFileSync(path.join(orchestration, '.DS_Store'), 'finder\n');
+  const target = tmpDir(t, 'target');
+
+  const results = init({ targetDir: target, skillSourceDir: source, orchestrationSourceDir: orchestration });
+
+  assert.deepEqual(hashes(path.join(target, ORCHESTRATION_DEST)), hashes(orchestration));
+  assert.equal(fs.existsSync(path.join(target, ORCHESTRATION_DEST, '.DS_Store')), false);
+  assert.equal(fs.existsSync(path.join(target, '.agents/skills/orchestration')), false);
+  assert.deepEqual(results.slice(3, 6), [
+    { path: `${CODEX_SKILL_DEST}/templates.md`, status: 'created' },
+    { path: `${ORCHESTRATION_DEST}/SKILL.md`, status: 'created' },
+    { path: 'docs/STATUS.md', status: 'created' },
+  ]);
+});
+
+test('R27: 실제 저장소의 orchestration 폴더를 원본으로 써도 같다', (t) => {
+  const target = tmpDir(t, 'target');
+
+  init({ targetDir: target, skillSourceDir: realSkillDir, orchestrationSourceDir: realOrchestrationDir });
+
+  const copied = hashes(path.join(target, ORCHESTRATION_DEST));
+  assert.deepEqual(copied, hashes(realOrchestrationDir));
+  assert.deepEqual(Object.keys(copied), ['SKILL.md']);
+});
+
+test('R27, R31: 대상에서 고친 orchestration 파일도 표식이 남아 있으면 원본 내용으로 돌아온다', (t) => {
+  const source = fakeSource(t);
+  const orchestration = fakeOrchestration(t);
+  const target = tmpDir(t, 'target');
+  init({ targetDir: target, skillSourceDir: source, orchestrationSourceDir: orchestration });
+  fs.writeFileSync(path.join(target, ORCHESTRATION_DEST, 'SKILL.md'), `${FAKE_ORCHESTRATION}local edit\n`);
+
+  const results = init({ targetDir: target, skillSourceDir: source, orchestrationSourceDir: orchestration });
+
+  assert.deepEqual(hashes(path.join(target, ORCHESTRATION_DEST)), hashes(orchestration));
+  assert.deepEqual(results[4], { path: `${ORCHESTRATION_DEST}/SKILL.md`, status: 'updated' });
+});
+
+test('R27, R8: orchestration 원본과 대상이 같은 폴더면 unchanged이고 내용이 그대로다', (t) => {
+  const target = tmpDir(t, 'target');
+  const orchestration = path.join(target, ORCHESTRATION_DEST);
+  fs.mkdirSync(orchestration, { recursive: true });
+  fs.writeFileSync(path.join(orchestration, 'SKILL.md'), FAKE_ORCHESTRATION);
+  const before = hashes(orchestration);
+
+  const results = init({ targetDir: target, skillSourceDir: fakeSource(t), orchestrationSourceDir: orchestration });
+
+  assert.deepEqual(hashes(orchestration), before);
+  assert.deepEqual(results[4], { path: `${ORCHESTRATION_DEST}/SKILL.md`, status: 'unchanged' });
+});
+
+const NOT_OURS = { path: `${ORCHESTRATION_DEST}/`, status: 'skipped', note: 'harness가 설치한 스킬이 아님' };
+
+function snapshot(file: string): unknown {
+  const stat = fs.lstatSync(file);
+  if (stat.isSymbolicLink()) return { link: fs.readlinkSync(file) };
+  if (stat.isFile()) return { file: fs.readFileSync(file, 'utf8') };
+  return { dir: hashes(file), entries: fs.readdirSync(file).sort() };
+}
+
+const NOT_OURS_CASES: [string, (dest: string, outside: string) => void][] = [
+  ['SKILL.md에 표식이 없다', (dest) => {
+    fs.mkdirSync(dest, { recursive: true });
+    fs.writeFileSync(path.join(dest, 'SKILL.md'), '---\nname: orchestration\n---\n# my own skill\n');
+  }],
+  ['표식이 frontmatter 밖에만 있다', (dest) => {
+    fs.mkdirSync(dest, { recursive: true });
+    fs.writeFileSync(path.join(dest, 'SKILL.md'), '---\nname: orchestration\n---\ninstalled-by: harness\n');
+  }],
+  ['frontmatter가 닫히지 않았다', (dest) => {
+    fs.mkdirSync(dest, { recursive: true });
+    fs.writeFileSync(path.join(dest, 'SKILL.md'), '---\nmetadata:\n  installed-by: harness\n');
+  }],
+  ['SKILL.md 없이 다른 파일만 있다', (dest) => {
+    fs.mkdirSync(dest, { recursive: true });
+    fs.writeFileSync(path.join(dest, 'notes.md'), 'mine\n');
+  }],
+  ['빈 폴더다', (dest) => {
+    fs.mkdirSync(dest, { recursive: true });
+  }],
+  ['폴더가 아니라 파일이다', (dest) => {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, 'not a folder\n');
+  }],
+  ['SKILL.md가 심볼릭 링크다', (dest) => {
+    fs.mkdirSync(dest, { recursive: true });
+    fs.writeFileSync(path.join(dest, 'real.md'), FAKE_ORCHESTRATION);
+    fs.symlinkSync('real.md', path.join(dest, 'SKILL.md'));
+  }],
+  ['대상 폴더 밖을 가리키는 심볼릭 링크다', (dest, outside) => {
+    fs.writeFileSync(path.join(outside, 'SKILL.md'), FAKE_ORCHESTRATION);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.symlinkSync(outside, dest);
+  }],
+];
+
+for (const [name, arrange] of NOT_OURS_CASES) {
+  test(`R31: 대상의 orchestration이 harness가 설치한 것이 아니면(${name}) 건드리지 않고 나머지를 만든다`, (t) => {
+    const target = tmpDir(t, 'target');
+    const outside = tmpDir(t, 'outside');
+    const dest = path.join(target, ORCHESTRATION_DEST);
+    arrange(dest, outside);
+    const before = { dest: snapshot(dest), outside: hashes(outside) };
+
+    const results = init({ targetDir: target, skillSourceDir: fakeSource(t), orchestrationSourceDir: fakeOrchestration(t) });
+
+    assert.deepEqual({ dest: snapshot(dest), outside: hashes(outside) }, before);
+    assert.deepEqual(results[4], NOT_OURS);
+    assert.equal(results.filter((r) => r.path.startsWith(ORCHESTRATION_DEST)).length, 1);
+    assert.equal(fs.readFileSync(path.join(target, 'AGENTS.md'), 'utf8'), AGENTS_MD);
+  });
+}
+
+test('R31: 표식은 CRLF 줄바꿈이나 파일 끝에서 닫히는 frontmatter에서도 찾는다', (t) => {
+  for (const content of [
+    '---\r\nname: orchestration\r\nmetadata:\r\n  installed-by: harness\r\n---\r\n# mine\r\n',
+    '---\nmetadata:\n  installed-by: harness\n---',
+  ]) {
+    const target = tmpDir(t, 'target');
+    const orchestration = fakeOrchestration(t);
+    fs.mkdirSync(path.join(target, ORCHESTRATION_DEST), { recursive: true });
+    fs.writeFileSync(path.join(target, ORCHESTRATION_DEST, 'SKILL.md'), content);
+
+    const results = init({ targetDir: target, skillSourceDir: fakeSource(t), orchestrationSourceDir: orchestration });
+
+    assert.deepEqual(results[4], { path: `${ORCHESTRATION_DEST}/SKILL.md`, status: 'updated' }, content);
+    assert.deepEqual(hashes(path.join(target, ORCHESTRATION_DEST)), hashes(orchestration));
+  }
+});
+
+test('R31: 표식 검사는 frontmatter 안의 줄만 본다', () => {
+  assert.equal(hasHarnessMark(Buffer.from(FAKE_ORCHESTRATION)), true);
+  assert.equal(hasHarnessMark(Buffer.from('# no frontmatter\ninstalled-by: harness\n')), false);
+  assert.equal(hasHarnessMark(Buffer.from('---\ninstalled-by: harnesses\n---\n')), false);
+});
+
+test('orchestration 원본을 주지 않으면 orchestration 폴더를 만들지 않는다', (t) => {
+  const target = tmpDir(t, 'target');
+
+  const results = init({ targetDir: target, skillSourceDir: fakeSource(t) });
+
+  assert.equal(fs.existsSync(path.join(target, ORCHESTRATION_DEST)), false);
+  assert.equal(results.some((r) => r.path.startsWith(ORCHESTRATION_DEST)), false);
 });
 
 const realStatusTemplate = () =>

@@ -16,6 +16,8 @@ export interface RunOptions {
   argv: string[];
   cwd: string;
   skillSourceDir: string;
+  orchestrationSourceDir: string;
+  pathEnv: string | undefined;
   stdin: Input;
   stdout: Output;
   stderr: Output;
@@ -25,9 +27,11 @@ const USAGE_LINE = '사용법: harness init [--lint | --lint-command <명령>]';
 
 const HELP = `${USAGE_LINE}
 
-  init    현재 폴더에 ai-sdlc 스킬, docs 뼈대, AGENTS.md를 만든다.
-          스킬은 Claude Code용 .claude/skills/와 Codex용 .agents/skills/에 함께 넣는다.
-          스킬 파일은 항상 최신으로 덮어쓰고, 이미 있는 docs와 AGENTS.md는 건드리지 않는다.
+  init    현재 폴더에 ai-sdlc 스킬, orchestration 스킬, docs 뼈대, AGENTS.md를 만든다.
+          ai-sdlc는 Claude Code용 .claude/skills/와 Codex용 .agents/skills/에 함께 넣고,
+          orchestration은 Claude Code용 .claude/skills/에만 넣는다.
+          스킬 파일은 항상 최신으로 덮어쓴다. 이미 있는 docs와 AGENTS.md, harness가 설치하지 않은
+          .claude/skills/orchestration/은 건드리지 않는다.
           터미널에서는 lint를 hook으로 강제할지 묻는다.
 
   --lint                  묻지 않고 lint hook을 만든다. lint 명령은 package.json의 lint 스크립트에서 찾는다.
@@ -58,6 +62,9 @@ const GIT_HOOK_MISSING_NOTE =
   'git pre-commit을 만들지 않았습니다. 기존 hook에 sh scripts/lint.sh 를 더하면 커밋할 때도 lint를 돕니다.';
 
 const BAD_LINT_COMMAND = '--lint-command에 한 줄짜리 명령을 주세요.';
+
+const HC_MISSING_NOTE =
+  'hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.';
 
 const LINT_HOOK_COUNT = 4;
 
@@ -116,6 +123,21 @@ async function ask(
   }
 }
 
+function hasExecutable(pathEnv: string | undefined, name: string): boolean {
+  for (const dir of (pathEnv ?? '').split(path.delimiter)) {
+    if (dir === '') continue;
+    const file = path.join(dir, name);
+    try {
+      if (!fs.statSync(file).isFile()) continue;
+      fs.accessSync(file, fs.constants.X_OK);
+      return true;
+    } catch {
+      continue;
+    }
+  }
+  return false;
+}
+
 function lintScriptExists(realTargetDir: string): boolean {
   try {
     return fs.lstatSync(path.join(realTargetDir, LINT_SCRIPT_FILE), { throwIfNoEntry: false }) !== undefined;
@@ -171,7 +193,16 @@ function isValidCommand(command: string | undefined): boolean {
   return command === undefined || (command.trim() !== '' && !/[\r\n]/.test(command));
 }
 
-export async function run({ argv, cwd, skillSourceDir, stdin, stdout, stderr }: RunOptions): Promise<number> {
+export async function run({
+  argv,
+  cwd,
+  skillSourceDir,
+  orchestrationSourceDir,
+  pathEnv,
+  stdin,
+  stdout,
+  stderr,
+}: RunOptions): Promise<number> {
   const parsed = parse(argv);
 
   if (parsed === 'badLintCommand') {
@@ -196,13 +227,14 @@ export async function run({ argv, cwd, skillSourceDir, stdin, stdout, stderr }: 
         stderr.write(`${decision.error}\n`);
         return 1;
       }
-      const results = init({ targetDir, skillSourceDir, lint: decision.lint });
+      const results = init({ targetDir, skillSourceDir, orchestrationSourceDir, lint: decision.lint });
       const lintResults = decision.lint ? results.slice(-LINT_HOOK_COUNT) : [];
       const preCommit = lintResults[PRE_COMMIT_INDEX];
       const notes = [
         ...(lintResults.some((r) => r.status === 'created') ? [TRUST_NOTE] : []),
         ...(preCommit?.status === 'skipped' && preCommit.note !== NOT_REPO_NOTE ? [GIT_HOOK_MISSING_NOTE] : []),
         ...(decision.note ? [decision.note] : []),
+        ...(hasExecutable(pathEnv, 'hc') ? [] : [HC_MISSING_NOTE]),
       ];
       stdout.write(report(targetDir, results, notes));
       return 0;
