@@ -1,5 +1,5 @@
 # Spec: cli
-Author: Doyeong Kim. Status: approved (2026-11-29). Intent: `docs/lint-hook-option/intent.md` (approved 2026-11-27). 이전 주기: `docs/archive/scaffold-cli-intent-2026-11-27.md` (approved 2026-11-25).
+Author: Doyeong Kim. Status: approved (2026-11-29). Intent: `docs/archive/lint-hook-option-intent-2026-11-29.md` (approved 2026-11-27). 이전 주기: `docs/archive/scaffold-cli-intent-2026-11-27.md` (approved 2026-11-25).
 Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에 입력과 출력의 예시를 적는다.
 
 ## 우려 사항
@@ -46,7 +46,7 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 9. lint는 스테이지된 내용이 아니라 작업 폴더 전체를 검사한다. 스테이지된 파일만 검사하는 것은 범위 밖이다.
 10. 사용자가 직접 만든 `scripts/lint.sh`가 이미 있어도 결정 7과 같이 다룬다. harness가 만든 것인지 구분하지 않는다. 그 파일은 `skipped`로 두고, 나머지 hook은 그 스크립트를 부르게 만든다. 결과: 묻지 않고 hook이 생기고, 그 스크립트가 실패할 때 2가 아닌 코드로 끝나면 커밋은 막히지만 에이전트 차단은 빠진다(Claude Code는 2만 차단으로 본다). 버린 안: 표시 줄(`HARNESS_LINT_HOOK=1`)로 구분해 남이 만든 파일이면 hook을 만들지 않기.
 
-2026-11-29 Build 중에 고친 것(`docs/lint-hook-option/plan.md`의 우려 1~5). 같은 날 사용자가 결정했다.
+2026-11-29 Build 중에 고친 것(`docs/archive/lint-hook-option-plan-2026-11-29.md`의 우려 1~5). 같은 날 사용자가 결정했다.
 
 - 기본 실행 예시 두 개("빈 프로젝트에서 실행", "다시 실행")에 lint 질문 줄을 넣었다. 이유: R13에 따라 터미널에서는 항상 질문이 먼저 나오는데 예시에 없었다.
 - R14의 안내 문구를 정하고 예시를 더했다. 이유: "그 사실을 출력한다"만 있고 문구가 없었다.

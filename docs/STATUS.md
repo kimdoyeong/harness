@@ -12,7 +12,7 @@
 
 ## 배포 전 확인
 - `pnpm test`: 82개 통과, 0개 실패. `src/` 줄 커버리지 99.68%.
-- 증거는 모두 `docs/lint-hook-option/plan.md`의 "증거" 절에 있다.
+- 증거는 모두 `docs/archive/lint-hook-option-plan-2026-11-29.md`의 "증거" 절에 있다.
   - 실제 터미널(pty): 질문 흐름, Ctrl-D, Ctrl-C.
   - R25: 이 저장소에서 주석이 든 파일을 커밋하면 `local/no-comments`로 막힌다(종료 코드 1).
   - R24 Claude Code: `claude -p` 1회(8턴, $0.45). `Stop` hook이 lint 오류를 돌려주자 Claude가 `var`를 `const`로 고친 뒤에 끝냈다.
@@ -39,7 +39,7 @@
 - **BOM이 붙은 `package.json`에서는 기본 명령을 찾지 못한다.** 재현: UTF-8 BOM으로 시작하고 `scripts.lint`가 있는 `package.json`에서 `harness init --lint`를 실행하면 "lint 스크립트를 찾지 못했습니다"가 나온다.
 
 ## 성공 기준
-`docs/lint-hook-option/intent.md`의 성공 기준과 지금까지의 결과다.
+`docs/archive/lint-hook-option-intent-2026-11-29.md`의 성공 기준과 지금까지의 결과다.
 
 | 성공 기준 | 결과 |
 |---|---|
