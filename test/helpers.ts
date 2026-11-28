@@ -28,9 +28,11 @@ export function fakeSource(t: TestContext): string {
   return dir;
 }
 
+export const FAKE_ORCHESTRATION = '---\nname: orchestration\nmetadata:\n  installed-by: harness\n---\n# orchestration v1\n';
+
 export function fakeOrchestration(t: TestContext): string {
   const dir = tmpDir(t, 'orchestration');
-  fs.writeFileSync(path.join(dir, 'SKILL.md'), '# orchestration v1\n');
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), FAKE_ORCHESTRATION);
   return dir;
 }
 

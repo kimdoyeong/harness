@@ -35,7 +35,7 @@ Claude Code에서는 `/ai-sdlc`, Codex에서는 `$ai-sdlc`를 입력하거나, �
 
 - 작업을 서로 독립인 부분으로 나눌 수 있거나 구현한 맥락과 떨어진 검토가 필요하면, Claude Code가 스스로 판단해 나눠 맡기고 띄운 뒤에 알린다.
 - 하위 에이전트는 Codex를 먼저 쓰고(`codex --no-daemon`), Codex가 없거나 실패하면 Claude Code를 띄운다. 둘 다 사용자 설정을 그대로 쓰고 권한을 넓히는 옵션을 주지 않는다.
-- 하위 에이전트는 모두 같은 폴더에서 일한다. 고칠 파일이 겹치는 작업은 차례로 맡기고, 하위 에이전트는 커밋하지 않는다.
+- 하위 에이전트는 모두 같은 폴더에서 일한다. 고칠 파일이 겹치는 작업은 차례로 맡기고, 하위 에이전트는 커밋하거나 브랜치를 바꾸지 않는다. lint hook(`scripts/lint.sh`)이 있는 프로젝트에서는 파일을 고치는 작업을 하나씩 맡긴다. hook이 에이전트가 끝날 때마다 폴더 전체를 lint해서, 다른 하위 에이전트가 고치는 중인 파일에 막히기 때문이다.
 - 하위 에이전트는 끝나거나 막히면 `hc send`로 보고한다. 부모는 `hc wait`로 기다리고, 바뀐 파일과 테스트를 직접 확인한 뒤 사용자에게 보고한다. 끝나면 자기가 띄운 터미널을 정리한다.
 - hc가 없거나 Claude Code가 hc 터미널 밖에서 돌면 Claude Code의 Agent 도구로 대신 맡긴다. 이때는 Codex를 쓸 수 없다.
 
@@ -46,7 +46,7 @@ Claude Code에서는 `/ai-sdlc`, Codex에서는 `$ai-sdlc`를 입력하거나, �
 
 ### 알아 둘 것
 
-- Codex의 샌드박스는 보고에 쓰는 `hc send`를 막는다. Codex가 권한 상승을 요청하는데, Codex 설정이 자동으로 승인하지 않으면(`approvals_reviewer = "auto_review"` 등) 사람이 승인할 때까지 멈춘다. Claude Code 하위 에이전트도 권한 설정에 따라 `hc send`마다 승인을 묻는다. 멈추면 부모가 무엇을 묻는지 알려 준다.
+- Codex의 샌드박스는 보고에 쓰는 `hc send`를 막는다. Codex가 권한 상승을 요청하는데, Codex 설정에 자동으로 승인하는 설정(`approvals_reviewer = "auto_review"` 등)이 없으면 사람이 승인할 때까지 멈춘다. Claude Code 하위 에이전트도 권한 설정에 따라 `hc send`마다 승인을 묻는다. 멈추면 부모가 무엇을 묻는지 알려 준다.
 - 하위 에이전트가 부모와 같은 폴더에서 신뢰 창을 띄우면 부모가 수락한다. 수락한 폴더는 Codex(`~/.codex/config.toml`)와 Claude Code(`~/.claude.json`)에 신뢰한 프로젝트로 남는다.
 - 스킬에 없는 hc 사용법은 `hc --skill`이 출력하는 설명서를 따른다.
 
@@ -110,6 +110,7 @@ harness init: /Users/me/some-project
 |---|---|
 | `.claude/skills/ai-sdlc/`, `.agents/skills/ai-sdlc/`, `.claude/skills/orchestration/`의 파일 중 저장소에 있는 것 | 저장소 내용으로 덮어쓴다. 대상에서 고친 내용은 묻지 않고 사라지며 `updated`로 표시된다. |
 | 스킬 폴더에 직접 더한 파일, 다른 스킬 폴더 | 건드리지 않는다. |
+| harness가 설치하지 않은 `.claude/skills/orchestration/`(심볼릭 링크이거나, `SKILL.md`의 frontmatter에 `installed-by: harness` 줄이 없는 것) | 건드리지 않는다(`skipped`). 처음 실행할 때도 같다. 설치된 스킬에서 이 줄을 지우면 harness가 더는 덮어쓰지 않고, 폴더를 지우고 다시 실행하면 새로 설치한다. |
 | `docs/STATUS.md`, `AGENTS.md` | 이미 있으면 건드리지 않는다(`skipped`). |
 | `docs/specs/`, `docs/archive/` | 폴더가 이미 있으면 아무것도 만들지 않는다(`skipped`). |
 | `scripts/lint.sh`, `.claude/settings.json`, `.codex/hooks.json`, git `pre-commit` | 이미 있으면 건드리지 않는다(`skipped`). `scripts/lint.sh`가 있으면 묻지 않고 빠진 hook만 만든다. |

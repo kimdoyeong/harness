@@ -30,7 +30,8 @@ const HELP = `${USAGE_LINE}
   init    현재 폴더에 ai-sdlc 스킬, orchestration 스킬, docs 뼈대, AGENTS.md를 만든다.
           ai-sdlc는 Claude Code용 .claude/skills/와 Codex용 .agents/skills/에 함께 넣고,
           orchestration은 Claude Code용 .claude/skills/에만 넣는다.
-          스킬 파일은 항상 최신으로 덮어쓰고, 이미 있는 docs와 AGENTS.md는 건드리지 않는다.
+          스킬 파일은 항상 최신으로 덮어쓴다. 이미 있는 docs와 AGENTS.md, harness가 설치하지 않은
+          .claude/skills/orchestration/은 건드리지 않는다.
           터미널에서는 lint를 hook으로 강제할지 묻는다.
 
   --lint                  묻지 않고 lint hook을 만든다. lint 명령은 package.json의 lint 스크립트에서 찾는다.

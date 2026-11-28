@@ -16,7 +16,7 @@ Author: Doyeong Kim (저장소 소유자). Status: approved (2026-11-29).
 - 스킬의 용도: 범용 위임 절차다. 작업 범위 나누기, 하위 에이전트 띄우기, 기다리기, 결과 확인, 정리를 정한다. `ai-sdlc`와는 따로 쓰는 스킬이며 이번에 `ai-sdlc`를 고치지 않는다.
 - 하위 에이전트: Codex를 먼저 쓴다(사용자의 말: "codex 우선"). Codex를 쓸 수 없으면(명령이 없거나 실행에 실패하면) Claude Code를 띄운다.
 - hc를 쓸 수 없을 때(hc가 설치돼 있지 않거나, Claude Code가 hc 터미널 밖에서 돌아 `$HC_TERMINAL_ID`가 없을 때): Claude Code의 내장 하위 에이전트(Agent 도구)로 대신 위임한다. 이때는 Codex를 쓸 수 없다.
-- 설치: `harness init`이 항상 설치한다. `ai-sdlc`처럼 다시 실행하면 저장소 내용으로 덮어쓴다.
+- 설치: `harness init`이 항상 설치한다. `ai-sdlc`처럼 다시 실행하면 저장소 내용으로 덮어쓴다. 2026-11-29 Deploy 검토 뒤 사용자가 예외를 정했다: 대상에 harness가 설치하지 않은 같은 이름의 스킬이 있으면 건드리지 않는다(`docs/specs/cli.md`의 R31). 이유: 사용자가 직접 만든 스킬을 묻지 않고 덮어썼다.
 - hc 확인: `harness init`은 스킬을 그대로 설치하고, hc가 `PATH`에 없으면 출력 끝에 안내 한 줄을 쓴다. 종료 코드는 바뀌지 않는다.
 
 **성공 기준:**

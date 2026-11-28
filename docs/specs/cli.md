@@ -70,7 +70,7 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 
 2026-11-29 사용자가 승인한 결정(`orchestration-skill` 주기). 앞의 셋은 intent 인터뷰에서, 뒤의 둘은 이 spec의 우려 사항 1~2에서 정했다.
 
-- `harness init`은 orchestration 스킬을 항상 설치한다. 덮어쓰기 규칙은 ai-sdlc와 같다(R27).
+- `harness init`은 orchestration 스킬을 항상 설치한다. 덮어쓰기 규칙은 ai-sdlc와 같다(R27). 2026-11-29 Deploy 검토 뒤 예외를 더했다: harness가 설치하지 않은 같은 이름의 폴더는 건드리지 않는다(R31).
 - 대상에는 Claude Code용 `.claude/skills/orchestration/`에만 설치하고, Codex용 `.agents/skills/`에는 설치하지 않는다. 사용자의 말: "Claude Code에만 설치하시오".
 - 이 저장소에는 원본 `.claude/skills/orchestration/`과 같은 내용의 사본 `.agents/skills/orchestration/`을 둔다(R29). 사용자의 말: "둘 다 두자 그냥."
 - hc가 없을 때의 안내(우려 1): `PATH`의 폴더마다 실행할 수 있는 `hc` 파일이 있는지만 보고 `hc`를 실행하지 않는다. 없으면 실행할 때마다 안내 줄의 맨 뒤에 쓴다(R28). 버린 안: `hc --version`을 실행해 확인하기. 외부 명령이 늘고, core가 죽어 있는 경우처럼 스킬이 실제로 쓸 때와 결과가 달라질 수 있는 것은 같다.
@@ -79,7 +79,13 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 2026-11-29 Test 단계에서 고친 것(`orchestration-skill` 주기). 구현 맥락을 모르는 하위 에이전트의 점검에서 나왔고, 같은 날 사용자가 결정했다.
 
 - R28의 안내 문구를 `hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.`로 바꿨다. 이유: 예전 문구("orchestration 스킬은 hc가 없으면 Claude Code의 Agent 도구로 대신 맡깁니다")는 CLI가 이미 무언가를 띄웠다는 뜻으로 읽힐 수 있었다.
-- 바꾸지 않은 것: 같은 점검이 이전 주기의 문구 셋(`--lint` 안내에 `scripts.lint` 조건이 없음, `updated`가 대상의 수정을 덮어썼다는 뜻을 드러내지 않음, lint hook 신뢰 안내의 "돕니다")도 헷갈린다고 했다. 이번 범위가 아니어서 `docs/STATUS.md`의 알려진 문제로 미뤘다.
+- 바꾸지 않은 것: 같은 점검이 이전 주기의 문구 셋(`--lint` 안내에 `scripts.lint` 조건이 없음, `updated`가 대상의 수정을 덮어썼다는 뜻을 드러내지 않음, lint hook 신뢰 안내의 "돕니다")도 헷갈린다고 했다. 이번 범위가 아니어서 Maintain 단계에서 `docs/STATUS.md`의 알려진 문제에 재현 방법과 함께 남긴다.
+
+2026-11-29 Deploy 검토에서 고친 것(`orchestration-skill` 주기). 새 맥락의 `/code-review`가 찾았고, 같은 날 사용자가 결정했다.
+
+- R31을 더했다. 대상의 `.claude/skills/orchestration`이 harness가 설치한 것(`SKILL.md`의 frontmatter에 `installed-by: harness` 표식이 있는 것)이 아니면 건드리지 않고 `skipped`로 알린다. 도움말(R30)도 이에 맞춰 고쳤다. 이유: 예전에는 사용자가 직접 만든 같은 이름의 스킬을 첫 실행에서도 묻지 않고 덮어썼다. 그 폴더가 대상 밖을 가리키는 링크면 init 전체가 1로 끝나 docs와 `AGENTS.md`를 만들지 않았다. 이 주기 전에는 그 폴더가 "다른 스킬 폴더"라서 건드리지 않던 곳이다. 버린 안: 스킬 이름을 `harness-orchestration`으로 바꾸기. 그대로 덮어쓰고 README에만 적기.
+
+## 현재 상태
 코드에서 확인한 사실(2026-11-25, 브랜치 `scaffold-cli`).
 
 - 추적되는 파일은 `.gitignore`, `.claude/skills/ai-sdlc/SKILL.md`, `.claude/skills/ai-sdlc/templates.md`, `docs/scaffold-cli/intent.md`다.
@@ -162,10 +168,11 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 
 | ID | 요구사항 | 확인 방법 |
 |---|---|---|
-| R27 | `harness init`은 대상의 `.claude/skills/orchestration/`에 orchestration 원본의 모든 파일을 같은 내용으로 만든다. 대상의 `.agents/skills/orchestration/`에는 아무것도 만들지 않는다. `.DS_Store`를 빼는 것과 다시 실행할 때 덮어쓰는 규칙은 R1, R4와 같고, 출력 줄은 `.agents/skills/ai-sdlc/` 줄 다음에 온다. 대상이 이 저장소 자신이면 R8과 같이 `unchanged`다. | 자동 테스트: 빈 폴더에서 실행한 뒤 orchestration 원본과 대상 폴더의 해시가 같고 `.agents/skills/orchestration`이 없다. 대상에서 고친 orchestration 파일이 다시 실행하면 `updated`로 원본 내용이 된다. 첫 실행과 두 번째 실행의 출력이 아래 예시와 같다(R5). |
+| R27 | `harness init`은 대상의 `.claude/skills/orchestration/`에 orchestration 원본의 모든 파일을 같은 내용으로 만든다. 대상의 `.agents/skills/orchestration/`에는 아무것도 만들지 않는다. `.DS_Store`를 빼는 것과 다시 실행할 때 덮어쓰는 규칙은 R1, R4와 같고(대상에 harness가 설치하지 않은 같은 이름의 폴더가 있으면 R31), 출력 줄은 `.agents/skills/ai-sdlc/` 줄 다음에 온다. 대상이 이 저장소 자신이면 R8과 같이 `unchanged`다. | 자동 테스트: 빈 폴더에서 실행한 뒤 orchestration 원본과 대상 폴더의 해시가 같고 `.agents/skills/orchestration`이 없다. 대상에서 표식을 남기고 고친 orchestration 파일이 다시 실행하면 `updated`로 원본 내용이 된다. 첫 실행과 두 번째 실행의 출력이 아래 예시와 같다(R5). |
 | R28 | `PATH`의 어느 폴더에도 실행할 수 있는 `hc` 파일이 없으면 출력 끝 안내 줄의 맨 뒤에 `hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.`를 쓴다. 종료 코드와 쓰는 파일은 그대로다. `hc`를 실행하지 않는다. | 자동 테스트: 빈 폴더만 든 `PATH`, 실행 권한 없는 `hc`만 있는 `PATH`, 실행할 수 있는 가짜 `hc`가 있는 `PATH`로 각각 실행한 출력과 종료 코드. 코드 검토: 실행하는 외부 명령이 R22 그대로다. |
 | R29 | 이 저장소의 `.agents/skills/orchestration/`은 `.claude/skills/orchestration/`과 내용이 같다. | 자동 테스트: 두 폴더의 파일 목록과 해시가 같다. |
 | R30 | 도움말이 orchestration 스킬과 그 설치 위치(Claude Code용에만)를 알린다. 내용은 아래 "도움말"과 같다. | 자동 테스트: 도움말이 spec의 예시와 같다. |
+| R31 | 대상의 `.claude/skills/orchestration`이 이미 있는데 harness가 설치한 것이 아니면, 그 안에 아무것도 쓰지 않는다. 출력에는 그 자리에 `skipped    .claude/skills/orchestration/ (harness가 설치한 스킬이 아님)` 한 줄을 쓰고 나머지를 이어 간다. 이 줄 때문에 종료 코드가 바뀌지 않는다. "harness가 설치한 것"은 심볼릭 링크가 아닌 폴더이고, 그 안의 `SKILL.md`가 심볼릭 링크가 아닌 파일이며, 그 frontmatter(첫 줄 `---`부터 다음 `---` 줄까지)에 앞뒤 공백을 뺀 `installed-by: harness` 줄이 있는 것이다. orchestration 원본의 `SKILL.md`에는 이 표식이 `metadata:` 아래에 있다. | 자동 테스트: 표식이 없는 `SKILL.md`, frontmatter 밖에만 있는 표식, 닫히지 않은 frontmatter, `SKILL.md` 없이 다른 파일만 있는 폴더, 빈 폴더, 폴더 대신 파일, 링크인 `SKILL.md`, 대상 밖을 가리키는 링크에서 각각 그 내용과 링크 너머가 그대로이고 `skipped` 줄이 나오며 `AGENTS.md`가 만들어진다. CRLF 줄바꿈과 파일 끝에서 닫히는 frontmatter의 표식도 찾는다. 원본에 표식이 있다. 출력이 아래 예시와 같다. |
 
 ## 화면과 인터페이스
 
@@ -231,6 +238,28 @@ harness init: /Users/me/some-project
 
 lint hook을 만들지 않았습니다. 묻지 않고 만들려면 harness init --lint 나 harness init --lint-command "<명령>" 을 실행하세요.
 hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.
+$ echo $?
+0
+```
+
+### 같은 이름의 스킬이 이미 있는 경우 (R31)
+대상에 사용자가 직접 만든 `.claude/skills/orchestration/`이 있다. `SKILL.md`에 harness 표식이 없으므로 건드리지 않는다.
+```
+$ harness init < /dev/null
+harness init: /Users/me/some-project
+
+  created    .claude/skills/ai-sdlc/SKILL.md
+  created    .claude/skills/ai-sdlc/templates.md
+  created    .agents/skills/ai-sdlc/SKILL.md
+  created    .agents/skills/ai-sdlc/templates.md
+  skipped    .claude/skills/orchestration/ (harness가 설치한 스킬이 아님)
+  created    docs/STATUS.md
+  created    docs/specs/.gitkeep
+  created    docs/archive/.gitkeep
+  created    AGENTS.md
+
+다음: AGENTS.md의 <TODO>에 실제 명령을 적고, Claude Code에서 /ai-sdlc, Codex에서 $ai-sdlc 를 실행하세요.
+lint hook을 만들지 않았습니다. 묻지 않고 만들려면 harness init --lint 나 harness init --lint-command "<명령>" 을 실행하세요.
 $ echo $?
 0
 ```
@@ -394,7 +423,8 @@ $ harness --help
   init    현재 폴더에 ai-sdlc 스킬, orchestration 스킬, docs 뼈대, AGENTS.md를 만든다.
           ai-sdlc는 Claude Code용 .claude/skills/와 Codex용 .agents/skills/에 함께 넣고,
           orchestration은 Claude Code용 .claude/skills/에만 넣는다.
-          스킬 파일은 항상 최신으로 덮어쓰고, 이미 있는 docs와 AGENTS.md는 건드리지 않는다.
+          스킬 파일은 항상 최신으로 덮어쓴다. 이미 있는 docs와 AGENTS.md, harness가 설치하지 않은
+          .claude/skills/orchestration/은 건드리지 않는다.
           터미널에서는 lint를 hook으로 강제할지 묻는다.
 
   --lint                  묻지 않고 lint hook을 만든다. lint 명령은 package.json의 lint 스크립트에서 찾는다.

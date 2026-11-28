@@ -110,7 +110,7 @@ Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/cli.md`, `
 - 되돌릴 수 없는 변경은 없다.
 
 ## 성공 기준
-- `pnpm test`가 통과하고, `src/` 줄 커버리지가 90% 이상이다. cli R27~R30, skills R1을 자동 테스트로 확인한다.
+- `pnpm test`가 통과하고, `src/` 줄 커버리지가 90% 이상이다. cli R27~R31, skills R1을 자동 테스트로 확인한다(R31은 Deploy 검토 뒤 더했다).
 - skills R2~R10: Deploy 검토 때 `SKILL.md`를 spec의 요구사항과 한 줄씩 맞춰 본다.
 - skills R11: 우려 1의 세 세션을 돌린다. 각 세션의 부모 화면 기록(`hc read`)과 끝난 뒤의 `hc ls --all`을 이 파일의 "증거" 절에 남긴다. 확인할 것:
   - (1) Codex 두 개를 띄웠다.
@@ -150,3 +150,21 @@ Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/cli.md`, `
 - 스킬 5절과 6절(skills R6, R7): 준비 대기를 `--timeout 30`으로 줄이고, `timeout`이면 화면을 읽어 시작 창이면 6절을 따르게 했다. "Hooks need review"는 사용자에게 묻는 창으로 적었다.
 - hc 안내 문구(cli R28): `src/cli.ts`, `test/cli.test.ts`, `README.md`, spec 예시를 새 문구로 바꿨다.
 - 이전 주기의 문구 셋은 Maintain에서 `docs/STATUS.md`의 알려진 문제로 남긴다.
+
+## Deploy 검토
+2026-11-29 새 맥락의 `/code-review`(`main...orchestration-skill`)가 중요 4건, 사소 6건을 보고했다. 검토자는 이름 충돌 두 경우와 큰따옴표 실패를 직접 재현했다. 사용자가 모두 고치기로 했고, spec의 결정 사항("Deploy 검토에서 고친 것")을 먼저 고친 뒤 같은 커밋에서 구현했다.
+
+| 지적 | 고친 것 |
+|---|---|
+| 중요: 대상에 사용자가 만든 `.claude/skills/orchestration/`이 있으면 묻지 않고 덮어쓰고, 대상 밖을 가리키는 링크면 init 전체가 1로 끝났다. | cli R31. 원본 frontmatter에 `metadata:` 아래 `installed-by: harness` 표식을 두고, 대상에 표식이 없으면(링크, 파일, `SKILL.md` 없음 포함) `skipped`. `src/init.ts`의 `hasHarnessMark`, `syncOwnSkill`. 도움말(R30)과 README 표. |
+| 중요: lint Stop hook이 폴더 전체를 lint해서, 같은 폴더에서 동시에 일하는 하위 에이전트가 서로 끝내지 못하게 막는다. | skills R4. `scripts/lint.sh`가 있으면 파일을 고치는 하위 에이전트는 하나씩 맡긴다. 읽기 전용끼리는 동시에. 부모의 hook이 막을 때는 남의 파일을 고치지 말고 기다린다. |
+| 중요: `out=$(mktemp -d)`의 변수가 Bash 도구 호출 사이에 사라진다. | 스킬 3절, 8절과 skills R9 예시. `mktemp -d`가 출력한 경로를 글자 그대로 쓴다. |
+| 중요: 하위 에이전트의 보고 줄이 큰따옴표라 백틱과 `$`가 하위 에이전트의 셸에서 실행된다. | 작업 글 양식의 보고를 작은따옴표 heredoc(`<<'REPORT'`)으로 바꿨다. zsh, `/bin/bash`(3.2), `/bin/sh`에서 겹친 heredoc이 글자 그대로 나오는 것을 확인했다. |
+| 사소: 큰따옴표로 보내는 `hc send fix-parser "<작업 글>"`은 양식 안의 `"`에서 실패한다. | 작업 글은 항상 작은따옴표 heredoc(`<<'TASK'`)으로 보낸다. 큰따옴표 형태를 지웠다. |
+| 사소: spec 예시가 작업 글 안의 `$HC_TERMINAL_ID`, `$out`을 부모의 셸이 바꾼다고 적었다. | skills 예시와 양식을 "실제 값을 글자 그대로"로 맞췄다. |
+| 사소: 작업 글이 브랜치 바꾸기와 ai-sdlc 시작을 막지 않는다. | 양식과 skills R4에 "브랜치를 바꾸지 말고, ai-sdlc 같은 작업 절차를 새로 시작하지 마시오"를 더했다. |
+| 사소: Test 단계에서 결정 사항을 넣으며 두 spec의 `## 현재 상태` 제목을 지웠다. | 제목을 되살렸다. |
+| 사소: cli spec이 이전 주기의 문구 셋을 STATUS로 "미뤘다"고 했지만 아직 적지 않았다. | "Maintain 단계에서 남긴다"로 고쳤다. |
+| 사소: README의 `auto_review` 괄호가 반대 뜻으로 읽힌다. | 괄호를 "자동으로 승인하는 설정" 뒤로 옮겼다. |
+
+남은 위험: 실제 세션(R11)은 검토 전의 스킬로 돌렸다. heredoc 보고, lint hook이 있을 때 하나씩 맡기기는 실제 세션으로 확인하지 않았다.

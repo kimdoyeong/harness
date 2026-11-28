@@ -9,6 +9,7 @@ import {
   capture,
   fakeHcPath,
   fakeInput,
+  FAKE_ORCHESTRATION,
   fakeOrchestration,
   fakeSource,
   gitIn,
@@ -33,7 +34,8 @@ const HELP = `${USAGE}
   init    현재 폴더에 ai-sdlc 스킬, orchestration 스킬, docs 뼈대, AGENTS.md를 만든다.
           ai-sdlc는 Claude Code용 .claude/skills/와 Codex용 .agents/skills/에 함께 넣고,
           orchestration은 Claude Code용 .claude/skills/에만 넣는다.
-          스킬 파일은 항상 최신으로 덮어쓰고, 이미 있는 docs와 AGENTS.md는 건드리지 않는다.
+          스킬 파일은 항상 최신으로 덮어쓴다. 이미 있는 docs와 AGENTS.md, harness가 설치하지 않은
+          .claude/skills/orchestration/은 건드리지 않는다.
           터미널에서는 lint를 hook으로 강제할지 묻는다.
 
   --lint                  묻지 않고 lint hook을 만든다. lint 명령은 package.json의 lint 스크립트에서 찾는다.
@@ -262,13 +264,41 @@ test('R27: 다시 실행하면 대상에서 고친 orchestration 스킬이 원�
   const orchestration = fakeOrchestration(t);
   const target = tmpDir(t, 'target');
   await runInit(target, source, { orchestration });
-  fs.writeFileSync(path.join(target, '.claude/skills/orchestration/SKILL.md'), 'local edit\n');
+  fs.writeFileSync(path.join(target, '.claude/skills/orchestration/SKILL.md'), `${FAKE_ORCHESTRATION}local edit\n`);
 
   const result = await runInit(target, source, { orchestration });
 
   assert.equal(result.code, 0);
   assert.ok(result.stdout.includes('  updated    .claude/skills/orchestration/SKILL.md\n'), result.stdout);
   assert.deepEqual(hashes(path.join(target, '.claude/skills/orchestration')), hashes(orchestration));
+});
+
+test('R31: 직접 만든 orchestration 스킬이 있으면 건드리지 않고 spec의 예시대로 출력하고 0으로 끝난다', async (t) => {
+  const target = tmpDir(t, 'target');
+  const own = path.join(target, '.claude/skills/orchestration/SKILL.md');
+  fs.mkdirSync(path.dirname(own), { recursive: true });
+  fs.writeFileSync(own, '---\nname: orchestration\ndescription: 내가 만든 스킬\n---\n');
+
+  assert.deepEqual(await runInit(target, fakeSource(t)), {
+    code: 0,
+    stderr: '',
+    stdout: `harness init: ${target}
+
+  created    .claude/skills/ai-sdlc/SKILL.md
+  created    .claude/skills/ai-sdlc/templates.md
+  created    .agents/skills/ai-sdlc/SKILL.md
+  created    .agents/skills/ai-sdlc/templates.md
+  skipped    .claude/skills/orchestration/ (harness가 설치한 스킬이 아님)
+  created    docs/STATUS.md
+  created    docs/specs/.gitkeep
+  created    docs/archive/.gitkeep
+  created    AGENTS.md
+
+${NEXT}
+${NOT_ASKED}
+`,
+  });
+  assert.equal(fs.readFileSync(own, 'utf8'), '---\nname: orchestration\ndescription: 내가 만든 스킬\n---\n');
 });
 
 test('bin: 임시 폴더에서 init을 실행하면 orchestration 스킬이 Claude Code용에만 설치된다', async (t) => {

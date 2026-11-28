@@ -17,6 +17,7 @@ export const SKILL_DEST = '.claude/skills/ai-sdlc';
 export const CODEX_SKILL_DEST = '.agents/skills/ai-sdlc';
 export const SKILL_DESTS = [SKILL_DEST, CODEX_SKILL_DEST];
 export const ORCHESTRATION_DEST = '.claude/skills/orchestration';
+export const HARNESS_MARK = 'installed-by: harness';
 
 export type Status = 'created' | 'updated' | 'unchanged' | 'skipped';
 
@@ -43,6 +44,7 @@ interface Step {
 }
 
 const EXISTS_NOTE = '이미 있음';
+const NOT_OURS_NOTE = 'harness가 설치한 스킬이 아님';
 
 const IGNORED = new Set(['.DS_Store']);
 
@@ -159,6 +161,29 @@ function syncSkill({ realTargetDir, dest, skill, results }: Step & { dest: strin
   }
 }
 
+export function hasHarnessMark(data: Buffer): boolean {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(data.toString('utf8'));
+  return match !== null && match[1].split(/\r?\n/).some((line) => line.trim() === HARNESS_MARK);
+}
+
+function isOursOrAbsent(dir: string): boolean {
+  const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+  if (stat === undefined) return true;
+  if (!stat.isDirectory()) return false;
+  const skillFile = path.join(dir, 'SKILL.md');
+  if (fs.lstatSync(skillFile, { throwIfNoEntry: false })?.isFile() !== true) return false;
+  return hasHarnessMark(fs.readFileSync(skillFile));
+}
+
+function syncOwnSkill(step: Step & { dest: string; skill: SourceFile[] }): void {
+  const { realTargetDir, dest, results } = step;
+  if (onTarget(`${dest}/`, () => isOursOrAbsent(path.join(realTargetDir, dest)))) {
+    syncSkill(step);
+    return;
+  }
+  results.push({ path: `${dest}/`, status: 'skipped', note: NOT_OURS_NOTE });
+}
+
 function createOnce({
   realTargetDir,
   rel,
@@ -239,7 +264,7 @@ export function init({ targetDir, skillSourceDir, orchestrationSourceDir, lint }
 
   try {
     for (const dest of SKILL_DESTS) syncSkill({ realTargetDir, dest, skill, results });
-    if (orchestration) syncSkill({ realTargetDir, dest: ORCHESTRATION_DEST, skill: orchestration, results });
+    if (orchestration) syncOwnSkill({ realTargetDir, dest: ORCHESTRATION_DEST, skill: orchestration, results });
     createOnce({ realTargetDir, rel: 'docs/STATUS.md', data: () => statusMd ?? '', results });
     createDirOnce({ realTargetDir, rel: 'docs/specs', results });
     createDirOnce({ realTargetDir, rel: 'docs/archive', results });
