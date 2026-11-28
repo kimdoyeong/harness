@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -34,7 +35,13 @@ export function hashes(dir: string): Record<string, string> {
   return out;
 }
 
-export function capture() {
+export function capture(isTTY = false) {
   const chunks: string[] = [];
-  return { write: (s: string) => chunks.push(s), text: () => chunks.join('') };
+  return { isTTY, write: (s: string) => chunks.push(s), text: () => chunks.join('') };
+}
+
+export function fakeInput(text: string, isTTY: boolean): PassThrough & { isTTY: boolean } {
+  const input = Object.assign(new PassThrough(), { isTTY });
+  input.end(text);
+  return input;
 }
