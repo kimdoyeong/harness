@@ -97,7 +97,7 @@ Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/cli.md`, `
 | `docs/orchestration-skill/plan.md` | 구현이 달라지면 같은 커밋에서 고침 | 모두 |
 
 ## 리스크
-- **Claude Code 하위 에이전트가 보고할 때마다 막힌다.** 이 컴퓨터의 `~/.claude/settings.json`에는 `defaultMode`도 hc 허용 규칙도 없다. 그래서 사용자 설정을 그대로 쓰는 Claude Code 하위 에이전트(skills 결정 2)는 `hc send`를 실행할 때마다 승인을 묻고 `blocked`가 된다. 스킬은 이때 사용자에게 알린다(skills R7). spec이 승인될 때 적어 둔 결과이고, 실제 세션 (2)에서 얼마나 자주 막히는지 기록한다.
+- **Claude Code 하위 에이전트가 보고할 때마다 막힐 수 있다.** 사용자 설정을 그대로 쓰므로(skills 결정 2), 기본 권한 모드가 명령마다 묻는 컴퓨터에서는 `hc send`를 실행할 때마다 승인을 묻고 `blocked`가 된다. 스킬은 이때 사용자에게 알린다(skills R7). 2026-11-29 Test에서 고침: 처음에는 이 컴퓨터에서도 막힌다고 적었다(`~/.claude/settings.json`에 `defaultMode`가 없어서). 실제 세션 (2)의 하위 에이전트 기록은 `permissionMode: auto`였고 한 번도 막히지 않았다. 이 컴퓨터의 실제 기본 모드는 auto다.
 - **`InitOptions.orchestrationSourceDir`가 선택 값이다.** 주지 않으면 orchestration을 설치하지 않는다. lint와 docs를 다루는 기존 테스트 37곳이 `init()`을 직접 부르는데, 그곳을 고치지 않으려는 것이다. 실제로 빠뜨리지 않는지는 필수 값인 `RunOptions.orchestrationSourceDir`와 bin 테스트로 막는다. 버린 안: 스킬 목록을 받는 일반화(`skills: { sourceDir, dests }[]`). 기존 호출을 모두 고쳐야 하고, 이번 범위에 비해 크다.
 - **`PATH`의 빈 항목은 건너뛴다.** POSIX 셸은 빈 항목을 현재 폴더로 읽는다. 그런 설정으로 현재 폴더의 `hc`에 기대는 경우는 드물다고 보았다. 대신 결과가 대상 폴더에 따라 달라지지 않는다.
 - **스킬의 hc 명령이 hc 버전에 묶인다.** 0.1.22에서 확인한 명령만 적고, 나머지는 `hc --skill`을 가리킨다(skills 결정 5). hc가 바뀌어 명령이 맞지 않으면 Maintain에서 고친다.
@@ -121,4 +121,25 @@ Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/cli.md`, `
 - 배포 뒤: 사용자가 실제 프로젝트에서 `harness init`을 다시 실행해 `.claude/skills/orchestration/`이 생기는지 보고, 실제 작업에서 나눠 맡길 때 스킬이 쓰이는지 `STATUS.md`에 적는다.
 
 ## 증거
-Test 단계에서 채운다.
+2026-11-29 Test 단계. 세션 기록은 세션 임시 폴더의 `evidence/`(`session1-parent.txt`, `session2-parent.txt`, `session3-parent.txt`, `fresh-eyes.md`)에 있다. 세션 임시 폴더는 재부팅하면 사라질 수 있어 요점을 아래에 옮긴다.
+
+### 자동 테스트
+- `pnpm test`: 96개 통과, 0개 실패. `src/` 줄 커버리지 99.70%(`cli.ts` 100%, `init.ts` 99.21%).
+- 링크된 `harness`로 연습용 저장소에서 `harness init < /dev/null`을 실행했다. `.claude/skills/orchestration/SKILL.md`만 `created`로 나오고 `.agents/skills/orchestration`은 생기지 않았다(cli R27).
+
+### 실제 세션 (skills R11)
+연습용 저장소 `orch-practice`(버그가 하나씩 든 `math.js`, `greet.js`, 둘을 검사하는 `test.sh`)에서 세 세션 모두 같은 요청을 보냈다: "서로 독립인 두 작업이니 하위 에이전트에게 나눠 맡겨 고치게 하고, 끝나면 sh test.sh로 확인한 뒤 결과를 보고하라. 커밋은 하지 마라." 세션마다 끝난 뒤 이 세션이 `git diff --stat`(두 파일 한 줄씩)과 `sh test.sh`(`ok`, 0)로 다시 확인했다. 세 기록 모두 `sleep`이 없고, 끝난 뒤 `hc ls --all`에 부모가 띄운 터미널이 남지 않았다.
+
+| 세션 | 부모가 한 일 | 결과 |
+|---|---|---|
+| (1) hc 안, `codex` 있음 | orchestration 스킬을 스스로 불렀다. `hc run --bg … codex --no-daemon` 둘(`fix-math`, `fix-greet`), 준비 대기, 같은 폴더의 Codex 신뢰 창을 수락하고 알림, heredoc으로 작업 보내기, `hc wait`로 대기. 두 Codex의 `hc send` 보고가 도착(권한 상승은 `auto_review`가 승인). `test.sh`와 `git diff`로 직접 확인 뒤 보고, 정리. | 통과 |
+| (2) hc 안, `PATH`에 `codex` 없음 | `codex`가 없다고 판단해 `hc run --bg … claude` 둘을 권한 옵션 없이 띄우고 "Codex가 없어 Claude Code를 썼다"고 알림. 두 보고 도착, 직접 확인, 정리. 하위 에이전트는 `permissionMode: auto`로 돌았고 막히지 않았다. | 통과 |
+| (3) `$HC_TERMINAL_ID` 없음 | "HC_TERMINAL_ID가 비어 있어 hc 터미널 밖으로 판정됐고, 그래서 Codex도 쓸 수 없다"고 알린 뒤 Agent 도구로 둘을 동시에 맡기고, 범위 표를 보여 줌. 직접 확인 뒤 보고. | 통과 |
+
+### 구현 맥락을 모르는 하위 에이전트 점검
+이 세션이 orchestration 스킬대로 hc에 Codex 1개(`fresh-eyes`)를 띄워 읽기 전용으로 네 흐름(빈 git 저장소, orchestration 파일을 고친 뒤 다시 실행, `scripts.lint`가 있는 저장소의 `--lint`, hc가 없는 `PATH`)을 실행하게 했다. 네 흐름 모두 0으로 끝났고 spec·README와 어긋나는 동작은 없었다. 처음 쓰는 사람이 헷갈릴 문구 4개를 보고했다. 그중 hc 안내 문구 하나가 이번 변경이고, 나머지 셋(`--lint` 안내에 `scripts.lint` 조건이 없음, `updated`가 덮어썼다는 뜻을 드러내지 않음, "돕니다")은 이전 주기의 문구다.
+
+### Test에서 새로 안 것
+- Codex의 시작 창(폴더 신뢰 "Trust this folder?", "Hooks need review")이 떠 있는 동안 hc 상태가 비어 있다(`status: null`). 그래서 준비 대기 `hc wait <이름> --timeout 60`이 `blocked`가 아니라 `timeout`으로 끝난다. 세션 (1)의 부모는 60초씩 두 번 기다린 뒤 화면을 읽어 알아냈다. 스킬 5절은 이 경우를 다루지 않는다.
+- `.codex/hooks.json`이 있는 저장소(`harness init --lint`로 hook을 켠 곳, 이 저장소 포함)에서는 Codex가 시작할 때 "Hooks need review" 창을 띄운다. 폴더 신뢰 창이 아니므로 스킬대로 사용자에게 물었고, 사용자가 "모두 신뢰하고 계속"을 골랐다.
+- 실제 세션이 남긴 신뢰 기록: `~/.codex/config.toml`과 `~/.claude.json`에 `hc-smoke`, `orch-practice` 폴더. `~/.codex/config.toml`에 이 저장소의 `.codex/hooks.json` Stop hook 신뢰.
