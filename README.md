@@ -102,7 +102,7 @@ harness init: /Users/me/some-project
 다음: AGENTS.md의 <TODO>에 실제 명령을 적고, Claude Code에서 /ai-sdlc, Codex에서 $ai-sdlc 를 실행하세요.
 ```
 
-`ai-sdlc`는 Claude Code용과 Codex용 두 곳에, `orchestration`은 Claude Code용에만 설치한다. hc가 `PATH`에 없으면 마지막 줄에 `hc(herdr-core)를 찾지 못했습니다. orchestration 스킬은 hc가 없으면 Claude Code의 Agent 도구로 대신 맡깁니다.`가 나온다. 이때도 스킬은 설치되고 종료 코드는 0이다.
+`ai-sdlc`는 Claude Code용과 Codex용 두 곳에, `orchestration`은 Claude Code용에만 설치한다. hc가 `PATH`에 없으면 마지막 줄에 `hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.`가 나온다. 이때도 스킬은 설치되고 종료 코드는 0이다.
 
 다시 실행하면 스킬만 최신으로 맞춘다.
 

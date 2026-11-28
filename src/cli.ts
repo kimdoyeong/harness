@@ -63,7 +63,7 @@ const GIT_HOOK_MISSING_NOTE =
 const BAD_LINT_COMMAND = '--lint-command에 한 줄짜리 명령을 주세요.';
 
 const HC_MISSING_NOTE =
-  'hc(herdr-core)를 찾지 못했습니다. orchestration 스킬은 hc가 없으면 Claude Code의 Agent 도구로 대신 맡깁니다.';
+  'hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.';
 
 const LINT_HOOK_COUNT = 4;
 

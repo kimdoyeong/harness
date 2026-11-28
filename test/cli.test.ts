@@ -147,7 +147,7 @@ const IGNORED =
 const GIT_HOOK_MISSING =
   'git pre-commit을 만들지 않았습니다. 기존 hook에 sh scripts/lint.sh 를 더하면 커밋할 때도 lint를 돕니다.';
 const HC_MISSING =
-  'hc(herdr-core)를 찾지 못했습니다. orchestration 스킬은 hc가 없으면 Claude Code의 Agent 도구로 대신 맡깁니다.';
+  'hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.';
 const LINT_FILES = ['scripts/lint.sh', '.claude/settings.json', '.codex/hooks.json', '.git/hooks/pre-commit'];
 
 function lintFilesIn(target: string): string[] {

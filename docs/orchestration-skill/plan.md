@@ -143,3 +143,10 @@ Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/cli.md`, `
 - Codex의 시작 창(폴더 신뢰 "Trust this folder?", "Hooks need review")이 떠 있는 동안 hc 상태가 비어 있다(`status: null`). 그래서 준비 대기 `hc wait <이름> --timeout 60`이 `blocked`가 아니라 `timeout`으로 끝난다. 세션 (1)의 부모는 60초씩 두 번 기다린 뒤 화면을 읽어 알아냈다. 스킬 5절은 이 경우를 다루지 않는다.
 - `.codex/hooks.json`이 있는 저장소(`harness init --lint`로 hook을 켠 곳, 이 저장소 포함)에서는 Codex가 시작할 때 "Hooks need review" 창을 띄운다. 폴더 신뢰 창이 아니므로 스킬대로 사용자에게 물었고, 사용자가 "모두 신뢰하고 계속"을 골랐다.
 - 실제 세션이 남긴 신뢰 기록: `~/.codex/config.toml`과 `~/.claude.json`에 `hc-smoke`, `orch-practice` 폴더. `~/.codex/config.toml`에 이 저장소의 `.codex/hooks.json` Stop hook 신뢰.
+
+### Test 뒤 고친 것
+2026-11-29 사용자가 결정했다. spec의 결정 사항(`docs/specs/skills.md`, `docs/specs/cli.md`의 "Test 단계에서 고친 것")을 먼저 고친 뒤 같은 커밋에서 구현했다.
+
+- 스킬 5절과 6절(skills R6, R7): 준비 대기를 `--timeout 30`으로 줄이고, `timeout`이면 화면을 읽어 시작 창이면 6절을 따르게 했다. "Hooks need review"는 사용자에게 묻는 창으로 적었다.
+- hc 안내 문구(cli R28): `src/cli.ts`, `test/cli.test.ts`, `README.md`, spec 예시를 새 문구로 바꿨다.
+- 이전 주기의 문구 셋은 Maintain에서 `docs/STATUS.md`의 알려진 문제로 남긴다.

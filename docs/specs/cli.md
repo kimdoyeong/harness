@@ -76,7 +76,10 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 - hc가 없을 때의 안내(우려 1): `PATH`의 폴더마다 실행할 수 있는 `hc` 파일이 있는지만 보고 `hc`를 실행하지 않는다. 없으면 실행할 때마다 안내 줄의 맨 뒤에 쓴다(R28). 버린 안: `hc --version`을 실행해 확인하기. 외부 명령이 늘고, core가 죽어 있는 경우처럼 스킬이 실제로 쓸 때와 결과가 달라질 수 있는 것은 같다.
 - "다음:" 줄과 생성되는 `AGENTS.md`는 바꾸지 않고, 도움말(R30)과 `README.md`에만 orchestration을 적는다(우려 2). 이유: Claude Code는 스킬의 `description`을 보고 스스로 읽고, `AGENTS.md`는 이 스킬이 없는 대상의 Codex도 읽는다. 버린 안: `AGENTS.md`의 "작업 방식"에 한 줄 더하기.
 
-## 현재 상태
+2026-11-29 Test 단계에서 고친 것(`orchestration-skill` 주기). 구현 맥락을 모르는 하위 에이전트의 점검에서 나왔고, 같은 날 사용자가 결정했다.
+
+- R28의 안내 문구를 `hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.`로 바꿨다. 이유: 예전 문구("orchestration 스킬은 hc가 없으면 Claude Code의 Agent 도구로 대신 맡깁니다")는 CLI가 이미 무언가를 띄웠다는 뜻으로 읽힐 수 있었다.
+- 바꾸지 않은 것: 같은 점검이 이전 주기의 문구 셋(`--lint` 안내에 `scripts.lint` 조건이 없음, `updated`가 대상의 수정을 덮어썼다는 뜻을 드러내지 않음, lint hook 신뢰 안내의 "돕니다")도 헷갈린다고 했다. 이번 범위가 아니어서 `docs/STATUS.md`의 알려진 문제로 미뤘다.
 코드에서 확인한 사실(2026-11-25, 브랜치 `scaffold-cli`).
 
 - 추적되는 파일은 `.gitignore`, `.claude/skills/ai-sdlc/SKILL.md`, `.claude/skills/ai-sdlc/templates.md`, `docs/scaffold-cli/intent.md`다.
@@ -160,7 +163,7 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 | ID | 요구사항 | 확인 방법 |
 |---|---|---|
 | R27 | `harness init`은 대상의 `.claude/skills/orchestration/`에 orchestration 원본의 모든 파일을 같은 내용으로 만든다. 대상의 `.agents/skills/orchestration/`에는 아무것도 만들지 않는다. `.DS_Store`를 빼는 것과 다시 실행할 때 덮어쓰는 규칙은 R1, R4와 같고, 출력 줄은 `.agents/skills/ai-sdlc/` 줄 다음에 온다. 대상이 이 저장소 자신이면 R8과 같이 `unchanged`다. | 자동 테스트: 빈 폴더에서 실행한 뒤 orchestration 원본과 대상 폴더의 해시가 같고 `.agents/skills/orchestration`이 없다. 대상에서 고친 orchestration 파일이 다시 실행하면 `updated`로 원본 내용이 된다. 첫 실행과 두 번째 실행의 출력이 아래 예시와 같다(R5). |
-| R28 | `PATH`의 어느 폴더에도 실행할 수 있는 `hc` 파일이 없으면 출력 끝 안내 줄의 맨 뒤에 `hc(herdr-core)를 찾지 못했습니다. orchestration 스킬은 hc가 없으면 Claude Code의 Agent 도구로 대신 맡깁니다.`를 쓴다. 종료 코드와 쓰는 파일은 그대로다. `hc`를 실행하지 않는다. | 자동 테스트: 빈 폴더만 든 `PATH`, 실행 권한 없는 `hc`만 있는 `PATH`, 실행할 수 있는 가짜 `hc`가 있는 `PATH`로 각각 실행한 출력과 종료 코드. 코드 검토: 실행하는 외부 명령이 R22 그대로다. |
+| R28 | `PATH`의 어느 폴더에도 실행할 수 있는 `hc` 파일이 없으면 출력 끝 안내 줄의 맨 뒤에 `hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.`를 쓴다. 종료 코드와 쓰는 파일은 그대로다. `hc`를 실행하지 않는다. | 자동 테스트: 빈 폴더만 든 `PATH`, 실행 권한 없는 `hc`만 있는 `PATH`, 실행할 수 있는 가짜 `hc`가 있는 `PATH`로 각각 실행한 출력과 종료 코드. 코드 검토: 실행하는 외부 명령이 R22 그대로다. |
 | R29 | 이 저장소의 `.agents/skills/orchestration/`은 `.claude/skills/orchestration/`과 내용이 같다. | 자동 테스트: 두 폴더의 파일 목록과 해시가 같다. |
 | R30 | 도움말이 orchestration 스킬과 그 설치 위치(Claude Code용에만)를 알린다. 내용은 아래 "도움말"과 같다. | 자동 테스트: 도움말이 spec의 예시와 같다. |
 
@@ -227,7 +230,7 @@ harness init: /Users/me/some-project
   skipped    AGENTS.md (이미 있음)
 
 lint hook을 만들지 않았습니다. 묻지 않고 만들려면 harness init --lint 나 harness init --lint-command "<명령>" 을 실행하세요.
-hc(herdr-core)를 찾지 못했습니다. orchestration 스킬은 hc가 없으면 Claude Code의 Agent 도구로 대신 맡깁니다.
+hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.
 $ echo $?
 0
 ```

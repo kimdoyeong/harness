@@ -75,10 +75,10 @@ Codex를 띄웠는데 다음 중 하나가 일어나면, 그 터미널을 정리
 
 ```sh
 hc run --bg --name fix-parser --cwd "$PWD" codex --no-daemon
-hc wait fix-parser --timeout 60
+hc wait fix-parser --timeout 30
 ```
 
-`hc wait`가 `idle`로 돌아오면 준비된 것이다. `blocked`면 6절을 따른다.
+`hc wait`가 `idle`로 돌아오면 준비된 것이다. `blocked`면 6절을 따른다. `timeout`으로 돌아오면 `hc read fix-parser --lines 0`으로 화면을 읽는다. Codex의 시작 창(폴더 신뢰 "Trust this folder?", "Hooks need review")은 hc 상태가 비어 있어 `blocked`로 오지 않는다. 시작 창이면 6절을 따른다.
 
 ```sh
 hc send fix-parser "<작업 글>"
@@ -95,12 +95,12 @@ EOF
 
 응답의 `started`가 `true`인지 본다. `false`라도 작업이 도착했을 수 있다. 바로 다시 보내지 말고, `hc read fix-parser --lines 40`으로 화면을 본 뒤 정한다.
 
-## 6. `blocked` 다루기
+## 6. `blocked`와 시작 창 다루기
 
-`hc wait`나 hc의 알림이 `blocked`를 알리면 `hc read <이름> --lines 0`으로 화면을 읽는다.
+`hc wait`나 hc의 알림이 `blocked`를 알리거나 5절에서 시작 창을 만나면 `hc read <이름> --lines 0`으로 화면을 읽는다.
 
-- **부모와 같은 폴더의 신뢰 창:** 부모가 수락한다. 화면에서 신뢰하는 쪽의 선택지(예: Claude Code의 "Yes, I trust this folder")를 찾아 `hc keys <이름> down enter`처럼 고르고, `hc wait <이름>`으로 준비를 다시 확인한다. 수락했다고 사용자에게 알린다. 수락하면 그 도구가 이 폴더를 신뢰한다고 자기 설정에 기록한다.
-- **그 밖**(다른 폴더의 신뢰 창, 권한 요청, 권한 상승 요청, 로그인): 스스로 고르지 않는다. 화면이 무엇을 묻는지 사용자에게 알리고 기다린다. 사용자가 답을 정하면 `hc keys`로 고른다. 사용자가 `hc attach <이름>`으로 직접 답해도 된다(빠져나올 때는 Ctrl+\).
+- **부모와 같은 폴더의 신뢰 창:** 부모가 수락한다. 화면에서 신뢰하는 쪽의 선택지(예: Claude Code의 "Yes, I trust this folder", Codex의 "Trust and continue")를 찾아 `hc keys <이름> down enter`처럼 고르고, `hc wait <이름>`으로 준비를 다시 확인한다. 수락했다고 사용자에게 알린다. 수락하면 그 도구가 이 폴더를 신뢰한다고 자기 설정에 기록한다.
+- **그 밖**(다른 폴더의 신뢰 창, Codex의 "Hooks need review" 창, 권한 요청, 권한 상승 요청, 로그인): 스스로 고르지 않는다. 화면이 무엇을 묻는지 사용자에게 알리고 기다린다. 사용자가 답을 정하면 `hc keys`로 고른다. 사용자가 `hc attach <이름>`으로 직접 답해도 된다(빠져나올 때는 Ctrl+\).
 - `hc send --force`로 권한 결정을 건너뛰지 않는다.
 
 Codex가 보고하려고 `hc send`를 실행하면 샌드박스가 막고, Codex가 권한 상승을 요청한다. 사용자 설정이 자동으로 승인하지 않으면 여기서 `blocked`가 된다. Claude Code도 사용자 설정에 따라 `hc send`의 승인을 묻는다.
