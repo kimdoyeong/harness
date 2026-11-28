@@ -57,7 +57,10 @@ cd ~/some-project
 harness init
 ```
 
+터미널에서 실행하면 먼저 lint를 hook으로 강제할지 묻는다. 아래는 Enter(아니오)로 답한 경우다. lint hook은 아래 "lint hook" 절에 있다.
+
 ```
+lint를 hook으로 강제할까요? 커밋할 때와 에이전트가 작업을 끝낼 때 lint를 돌리고, 실패하면 막습니다. [y/N]
 harness init: /Users/me/some-project
 
   created    .claude/skills/ai-sdlc/SKILL.md
@@ -80,8 +83,36 @@ harness init: /Users/me/some-project
 | 스킬 폴더에 직접 더한 파일, 다른 스킬 폴더 | 건드리지 않는다. |
 | `docs/STATUS.md`, `AGENTS.md` | 이미 있으면 건드리지 않는다(`skipped`). |
 | `docs/specs/`, `docs/archive/` | 폴더가 이미 있으면 아무것도 만들지 않는다(`skipped`). |
+| `scripts/lint.sh`, `.claude/settings.json`, `.codex/hooks.json`, git `pre-commit` | 이미 있으면 건드리지 않는다(`skipped`). `scripts/lint.sh`가 있으면 묻지 않고 빠진 hook만 만든다. |
 
-현재 폴더 밖에는 쓰지 않는다. 파일을 쓰지 못하면 그때까지 한 일을 출력하고 종료 코드 1로 끝난다.
+현재 폴더 밖에는 쓰지 않는다. 예외는 git `pre-commit` 하나다. git worktree에서는 hook 폴더가 원래 저장소에 있어서 그 경로에 쓰고, 출력에 절대 경로로 보인다. 파일을 쓰지 못하면 그때까지 한 일을 출력하고 종료 코드 1로 끝난다.
+
+### lint hook
+
+강제하기로 하면 커밋할 때와 에이전트(Claude Code, Codex)가 작업을 끝낼 때 lint를 돌리고, 실패하면 막는다. 커밋은 실패하고, 에이전트는 lint 오류를 받아 고칠 때까지 끝내지 못한다.
+
+```
+$ harness init
+lint를 hook으로 강제할까요? 커밋할 때와 에이전트가 작업을 끝낼 때 lint를 돌리고, 실패하면 막습니다. [y/N] y
+lint 명령 [pnpm run lint]:
+...
+  created    scripts/lint.sh
+  created    .git/hooks/pre-commit
+  created    .claude/settings.json
+  created    .codex/hooks.json
+```
+
+- lint 명령의 기본값은 `package.json`의 `scripts.lint`가 있을 때 `<패키지 매니저> run lint`다. 패키지 매니저는 `packageManager` 필드, 잠금 파일, `npm` 순으로 정한다. Enter를 누르면 기본값을 쓰고, 다른 명령을 입력해도 된다.
+- 터미널이 아닌 곳(파이프, CI, 에이전트)에서는 묻지 않는다. 그때는 옵션을 준다.
+  - `harness init --lint`: 기본값으로 만든다. 기본값이 없으면 아무것도 쓰지 않고 1로 끝난다.
+  - `harness init --lint-command "make lint"`: 이 명령으로 만든다.
+- 명령은 `scripts/lint.sh` 한 곳에만 들어간다. 바꾸려면 이 파일만 고친다. 이 파일과 `.claude/settings.json`, `.codex/hooks.json`은 커밋한다.
+- git `pre-commit`은 `.git/hooks/`에 있어 커밋되지 않는다. clone한 곳에서는 `harness init`을 다시 실행하면 빠진 hook만 다시 만든다.
+- 대상이 git 저장소의 하위 폴더(모노레포의 패키지 등)면 lint hook을 만들지 않는다. hook이 저장소 최상위의 `scripts/lint.sh`를 찾기 때문이다.
+- hook을 만든 뒤 직접 해야 하는 일:
+  - Claude Code: 그 폴더의 작업 공간 신뢰 창을 수락한다.
+  - Codex: 그 프로젝트를 신뢰하고, `/hooks`에서 hook을 검토해 신뢰한다. hook 정의가 바뀌면 다시 신뢰해야 한다.
+- lint가 끝내 통과하지 않으면 에이전트는 계속 고치려 한다. 멈추려면 Esc를 누른다.
 
 ### 개발
 

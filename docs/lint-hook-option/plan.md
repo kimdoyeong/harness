@@ -146,3 +146,22 @@ Python `pty`로 자식 프로세스에 진짜 터미널을 주고, 질문이 나
 - 첫 질문에서 Ctrl-D: 줄을 바꾼 뒤 lint 없이 진행하고 0으로 끝났다.
 - 첫 질문에서 Ctrl-C: SIGINT로 끝났고 파일을 하나도 쓰지 않았다.
 - `y` 뒤 명령 질문에서 Ctrl-D(기본값 없음): `lint 명령을 입력하지 않아 lint hook을 만들지 않았습니다.`가 나오고 0으로 끝났다.
+
+### R25: 이 저장소에 적용 (2026-11-29, 4단계)
+`node bin/harness.ts init --lint < /dev/null`은 0으로 끝났다. `scripts/lint.sh`(명령 `pnpm run lint`, 실행 권한 있음), `.git/hooks/pre-commit`(실행 권한 있음), `.claude/settings.json`, `.codex/hooks.json`을 만들고 신뢰 안내를 출력했다. 이 저장소에는 `docs/STATUS.md`가 없어서 그것도 `created`로 생겼다. 계획에 없던 파일이라 지웠다. Maintain 단계에서 만든다.
+
+`src/templates.ts` 끝에 `// harness lint hook check`를 넣고 `git commit -m "R25 check"`를 실행했다. 커밋은 종료 코드 1로 끝났고 `HEAD`는 그대로였다(`fee9fe2`).
+
+```
+lint가 실패했습니다. 아래 오류를 고친 뒤 다시 끝내세요.
+$ eslint .
+
+/Users/doyeongkim/Documents/projects/harness/src/templates.ts
+  41:1  error  주석을 쓰지 않는다. 이름과 구조로 뜻을 드러낸다  local/no-comments
+
+✖ 1 problem (1 error, 0 warnings)
+
+[ELIFECYCLE] Command failed with exit code 1.
+```
+
+넣은 주석은 되돌렸다. 이 단계의 커밋부터 이 저장소의 커밋은 `pre-commit`으로 lint를 돈다.
