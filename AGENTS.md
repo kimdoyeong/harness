@@ -7,7 +7,7 @@
 ## 스킬
 스킬을 만들거나 고칠 때는 Claude Code용 `.claude/skills/<이름>/`과 Codex용 `.agents/skills/<이름>/`에 같은 내용으로 둘 다 둔다.
 
-`harness init`이 복사하는 원본은 `.claude/skills/ai-sdlc/`다. `.agents/skills/ai-sdlc/`는 그 사본이고, 두 폴더의 내용이 다르면 `pnpm test`가 실패한다.
+`harness init`이 복사하는 원본은 `.claude/skills/ai-sdlc/`와 `.claude/skills/orchestration/`이다. `.agents/skills/` 아래의 같은 이름 폴더는 그 사본이고, 원본과 내용이 다르면 `pnpm test`가 실패한다. orchestration은 대상 프로젝트에 Claude Code용(`.claude/skills/`)으로만 설치한다.
 
 ## 명령
 | 목적 | 명령 |
