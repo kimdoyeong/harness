@@ -16,6 +16,7 @@ export interface RunOptions {
   argv: string[];
   cwd: string;
   skillSourceDir: string;
+  orchestrationSourceDir: string;
   stdin: Input;
   stdout: Output;
   stderr: Output;
@@ -25,8 +26,9 @@ const USAGE_LINE = '사용법: harness init [--lint | --lint-command <명령>]';
 
 const HELP = `${USAGE_LINE}
 
-  init    현재 폴더에 ai-sdlc 스킬, docs 뼈대, AGENTS.md를 만든다.
-          스킬은 Claude Code용 .claude/skills/와 Codex용 .agents/skills/에 함께 넣는다.
+  init    현재 폴더에 ai-sdlc 스킬, orchestration 스킬, docs 뼈대, AGENTS.md를 만든다.
+          ai-sdlc는 Claude Code용 .claude/skills/와 Codex용 .agents/skills/에 함께 넣고,
+          orchestration은 Claude Code용 .claude/skills/에만 넣는다.
           스킬 파일은 항상 최신으로 덮어쓰고, 이미 있는 docs와 AGENTS.md는 건드리지 않는다.
           터미널에서는 lint를 hook으로 강제할지 묻는다.
 
@@ -171,7 +173,15 @@ function isValidCommand(command: string | undefined): boolean {
   return command === undefined || (command.trim() !== '' && !/[\r\n]/.test(command));
 }
 
-export async function run({ argv, cwd, skillSourceDir, stdin, stdout, stderr }: RunOptions): Promise<number> {
+export async function run({
+  argv,
+  cwd,
+  skillSourceDir,
+  orchestrationSourceDir,
+  stdin,
+  stdout,
+  stderr,
+}: RunOptions): Promise<number> {
   const parsed = parse(argv);
 
   if (parsed === 'badLintCommand') {
@@ -196,7 +206,7 @@ export async function run({ argv, cwd, skillSourceDir, stdin, stdout, stderr }: 
         stderr.write(`${decision.error}\n`);
         return 1;
       }
-      const results = init({ targetDir, skillSourceDir, lint: decision.lint });
+      const results = init({ targetDir, skillSourceDir, orchestrationSourceDir, lint: decision.lint });
       const lintResults = decision.lint ? results.slice(-LINT_HOOK_COUNT) : [];
       const preCommit = lintResults[PRE_COMMIT_INDEX];
       const notes = [

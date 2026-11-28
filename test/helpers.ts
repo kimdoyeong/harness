@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const realSkillDir = path.join(repoRoot, '.claude/skills/ai-sdlc');
+export const realOrchestrationDir = path.join(repoRoot, '.claude/skills/orchestration');
 
 export function tmpDir(t: TestContext, name: string): string {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `harness-${name}-`)));
@@ -23,6 +24,12 @@ export function fakeSource(t: TestContext): string {
   const dir = tmpDir(t, 'source');
   fs.writeFileSync(path.join(dir, 'SKILL.md'), '# skill v1\n');
   fs.copyFileSync(path.join(realSkillDir, 'templates.md'), path.join(dir, 'templates.md'));
+  return dir;
+}
+
+export function fakeOrchestration(t: TestContext): string {
+  const dir = tmpDir(t, 'orchestration');
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), '# orchestration v1\n');
   return dir;
 }
 

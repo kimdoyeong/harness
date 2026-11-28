@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { hashes, repoRoot } from './helpers.ts';
+import { hashes, realOrchestrationDir, repoRoot } from './helpers.ts';
 
-const ORCHESTRATION = path.join(repoRoot, '.claude/skills/orchestration');
+const ORCHESTRATION = realOrchestrationDir;
 const CODEX_ORCHESTRATION = path.join(repoRoot, '.agents/skills/orchestration');
 
 function frontmatter(file: string): Record<string, string> {

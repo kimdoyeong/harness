@@ -16,6 +16,7 @@ import { AGENTS_MD, extractStatusTemplate } from './templates.ts';
 export const SKILL_DEST = '.claude/skills/ai-sdlc';
 export const CODEX_SKILL_DEST = '.agents/skills/ai-sdlc';
 export const SKILL_DESTS = [SKILL_DEST, CODEX_SKILL_DEST];
+export const ORCHESTRATION_DEST = '.claude/skills/orchestration';
 
 export type Status = 'created' | 'updated' | 'unchanged' | 'skipped';
 
@@ -32,6 +33,7 @@ export interface LintOptions {
 export interface InitOptions {
   targetDir: string;
   skillSourceDir: string;
+  orchestrationSourceDir?: string;
   lint?: LintOptions;
 }
 
@@ -225,17 +227,19 @@ function createDirOnce({ realTargetDir, rel, results }: Step & { rel: string }):
   results.push({ path: `${rel}/.gitkeep`, status: 'created' });
 }
 
-export function init({ targetDir, skillSourceDir, lint }: InitOptions): InitResult[] {
+export function init({ targetDir, skillSourceDir, orchestrationSourceDir, lint }: InitOptions): InitResult[] {
   const realTargetDir = fs.realpathSync(targetDir);
   const results: InitResult[] = [];
 
   const skill = readSkill(skillSourceDir);
+  const orchestration = orchestrationSourceDir === undefined ? null : readSkill(orchestrationSourceDir);
   const statusMd = onTarget('docs/STATUS.md', () => exists(path.join(realTargetDir, 'docs/STATUS.md')))
     ? null
     : extractStatusTemplate(fs.readFileSync(path.join(skillSourceDir, 'templates.md'), 'utf8'));
 
   try {
     for (const dest of SKILL_DESTS) syncSkill({ realTargetDir, dest, skill, results });
+    if (orchestration) syncSkill({ realTargetDir, dest: ORCHESTRATION_DEST, skill: orchestration, results });
     createOnce({ realTargetDir, rel: 'docs/STATUS.md', data: () => statusMd ?? '', results });
     createDirOnce({ realTargetDir, rel: 'docs/specs', results });
     createDirOnce({ realTargetDir, rel: 'docs/archive', results });

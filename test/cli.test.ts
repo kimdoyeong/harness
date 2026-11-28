@@ -5,7 +5,19 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { run } from '../src/cli.ts';
 import { lintScript } from '../src/lint.ts';
-import { capture, fakeInput, fakeSource, gitIn, gitRepo, isolateGit, repoRoot, tmpDir } from './helpers.ts';
+import {
+  capture,
+  fakeInput,
+  fakeOrchestration,
+  fakeSource,
+  gitIn,
+  gitRepo,
+  hashes,
+  isolateGit,
+  realOrchestrationDir,
+  repoRoot,
+  tmpDir,
+} from './helpers.ts';
 
 isolateGit();
 
@@ -15,8 +27,9 @@ const USAGE = '사용법: harness init [--lint | --lint-command <명령>]';
 
 const HELP = `${USAGE}
 
-  init    현재 폴더에 ai-sdlc 스킬, docs 뼈대, AGENTS.md를 만든다.
-          스킬은 Claude Code용 .claude/skills/와 Codex용 .agents/skills/에 함께 넣는다.
+  init    현재 폴더에 ai-sdlc 스킬, orchestration 스킬, docs 뼈대, AGENTS.md를 만든다.
+          ai-sdlc는 Claude Code용 .claude/skills/와 Codex용 .agents/skills/에 함께 넣고,
+          orchestration은 Claude Code용 .claude/skills/에만 넣는다.
           스킬 파일은 항상 최신으로 덮어쓰고, 이미 있는 docs와 AGENTS.md는 건드리지 않는다.
           터미널에서는 lint를 hook으로 강제할지 묻는다.
 
@@ -31,6 +44,7 @@ async function runCli(argv: string[]) {
     argv,
     cwd: '/nonexistent',
     skillSourceDir: '/nonexistent',
+    orchestrationSourceDir: '/nonexistent',
     stdin: fakeInput('', false),
     stdout,
     stderr,
@@ -84,12 +98,25 @@ interface InitRun {
   argv?: string[];
   input?: string;
   tty?: boolean;
+  orchestration?: string;
 }
 
-async function runInit(target: string, source: string, { argv = ['init'], input = '', tty = false }: InitRun = {}) {
+async function runInit(
+  target: string,
+  source: string,
+  { argv = ['init'], input = '', tty = false, orchestration = realOrchestrationDir }: InitRun = {},
+) {
   const stdout = capture(tty);
   const stderr = capture();
-  const code = await run({ argv, cwd: target, skillSourceDir: source, stdin: fakeInput(input, tty), stdout, stderr });
+  const code = await run({
+    argv,
+    cwd: target,
+    skillSourceDir: source,
+    orchestrationSourceDir: orchestration,
+    stdin: fakeInput(input, tty),
+    stdout,
+    stderr,
+  });
   return { code, stdout: stdout.text(), stderr: stderr.text() };
 }
 
@@ -103,6 +130,7 @@ const CREATED = `  created    .claude/skills/ai-sdlc/SKILL.md
   created    .claude/skills/ai-sdlc/templates.md
   created    .agents/skills/ai-sdlc/SKILL.md
   created    .agents/skills/ai-sdlc/templates.md
+  created    .claude/skills/orchestration/SKILL.md
   created    docs/STATUS.md
   created    docs/specs/.gitkeep
   created    docs/archive/.gitkeep
@@ -136,6 +164,7 @@ test('R5: 첫 실행과 두 번째 실행의 출력이 spec의 예시와 같다'
   created    .claude/skills/ai-sdlc/templates.md
   created    .agents/skills/ai-sdlc/SKILL.md
   created    .agents/skills/ai-sdlc/templates.md
+  created    .claude/skills/orchestration/SKILL.md
   created    docs/STATUS.md
   created    docs/specs/.gitkeep
   created    docs/archive/.gitkeep
@@ -156,6 +185,7 @@ test('R5: 첫 실행과 두 번째 실행의 출력이 spec의 예시와 같다'
   unchanged  .claude/skills/ai-sdlc/templates.md
   updated    .agents/skills/ai-sdlc/SKILL.md
   unchanged  .agents/skills/ai-sdlc/templates.md
+  unchanged  .claude/skills/orchestration/SKILL.md
   skipped    docs/STATUS.md (이미 있음)
   skipped    docs/specs/ (이미 있음)
   skipped    docs/archive/ (이미 있음)
@@ -217,6 +247,31 @@ test('bin: 임시 폴더에서 init을 실행하면 실제 스킬이 설치된�
     fs.readFileSync(path.join(target, '.claude/skills/ai-sdlc/SKILL.md')),
     fs.readFileSync(path.join(repoRoot, '.claude/skills/ai-sdlc/SKILL.md')),
   );
+});
+
+test('R27: 다시 실행하면 대상에서 고친 orchestration 스킬이 원본 내용으로 돌아온다', async (t) => {
+  const source = fakeSource(t);
+  const orchestration = fakeOrchestration(t);
+  const target = tmpDir(t, 'target');
+  await runInit(target, source, { orchestration });
+  fs.writeFileSync(path.join(target, '.claude/skills/orchestration/SKILL.md'), 'local edit\n');
+
+  const result = await runInit(target, source, { orchestration });
+
+  assert.equal(result.code, 0);
+  assert.ok(result.stdout.includes('  updated    .claude/skills/orchestration/SKILL.md\n'), result.stdout);
+  assert.deepEqual(hashes(path.join(target, '.claude/skills/orchestration')), hashes(orchestration));
+});
+
+test('bin: 임시 폴더에서 init을 실행하면 orchestration 스킬이 Claude Code용에만 설치된다', async (t) => {
+  const target = tmpDir(t, 'target');
+
+  const result = spawnSync(process.execPath, [bin, 'init'], { cwd: target, encoding: 'utf8' });
+
+  assert.equal(result.status, 0);
+  assert.ok(result.stdout.includes('  created    .claude/skills/orchestration/SKILL.md\n'), result.stdout);
+  assert.deepEqual(hashes(path.join(target, '.claude/skills/orchestration')), hashes(realOrchestrationDir));
+  assert.equal(fs.existsSync(path.join(target, '.agents/skills/orchestration')), false);
 });
 
 test('R9: 스킬 파일 자리에 폴더가 있으면 경로와 이유를 쓰고 1로 끝난다', async (t) => {
@@ -348,6 +403,7 @@ test('R13: stdin이나 stdout 하나라도 터미널이 아니면 묻지 않는�
     argv: ['init'],
     cwd: target,
     skillSourceDir: fakeSource(t),
+    orchestrationSourceDir: realOrchestrationDir,
     stdin: fakeInput('y\n\n', true),
     stdout,
     stderr: capture(),
