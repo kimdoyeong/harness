@@ -184,7 +184,8 @@ function createPreCommit({ realTargetDir, results }: Step): void {
   }
   const shown = shownPath(realTargetDir, target.file);
   if (onTarget(shown, () => exists(target.file))) {
-    results.push({ path: shown, status: 'skipped', note: EXISTS_NOTE });
+    const ours = onTarget(shown, () => readIfExists(target.file))?.equals(Buffer.from(PRE_COMMIT)) === true;
+    results.push(ours ? { path: shown, status: 'unchanged' } : { path: shown, status: 'skipped', note: EXISTS_NOTE });
     return;
   }
   onTarget(shown, () => {

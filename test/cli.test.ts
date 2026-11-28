@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { run } from '../src/cli.ts';
 import { lintScript } from '../src/lint.ts';
-import { capture, fakeInput, fakeSource, gitRepo, isolateGit, repoRoot, tmpDir } from './helpers.ts';
+import { capture, fakeInput, fakeSource, gitIn, gitRepo, isolateGit, repoRoot, tmpDir } from './helpers.ts';
 
 isolateGit();
 
@@ -108,6 +108,10 @@ const CREATED = `  created    .claude/skills/ai-sdlc/SKILL.md
   created    docs/archive/.gitkeep
   created    AGENTS.md
 `;
+const IGNORED =
+  'scripts/lint.sh가 이미 있어 --lint-command의 명령을 쓰지 않았습니다. 명령을 바꾸려면 scripts/lint.sh를 고치세요.';
+const GIT_HOOK_MISSING =
+  'git pre-commit을 만들지 않았습니다. 기존 hook에 sh scripts/lint.sh 를 더하면 커밋할 때도 lint를 돕니다.';
 const LINT_FILES = ['scripts/lint.sh', '.claude/settings.json', '.codex/hooks.json', '.git/hooks/pre-commit'];
 
 function lintFilesIn(target: string): string[] {
@@ -260,9 +264,11 @@ test('도움말은 spec의 예시와 같다', () => {
   assert.equal(block, `$ harness --help\n${HELP.trimEnd()}`);
 });
 
-test('--lint-command에 값이 없거나 비었거나 줄바꿈이 있으면 1로 끝난다', async () => {
+test('R15: --lint-command에 값이 없거나 비었거나 줄바꿈이 있으면 값 문제라고 알리고 1로 끝난다', async () => {
   for (const argv of [
     ['init', '--lint-command'],
+    ['init', '--lint-command', '--lint'],
+    ['init', '--lint-command='],
     ['init', '--lint-command', ''],
     ['init', '--lint-command', '  '],
     ['init', '--lint-command', 'pnpm lint\nrm -rf .'],
@@ -270,9 +276,17 @@ test('--lint-command에 값이 없거나 비었거나 줄바꿈이 있으면 1�
     assert.deepEqual(await runCli(argv), {
       code: 1,
       stdout: '',
-      stderr: `알 수 없는 명령: ${argv.join(' ')}\n${USAGE}\n`,
+      stderr: `--lint-command에 한 줄짜리 명령을 주세요.\n${USAGE}\n`,
     });
   }
+});
+
+test('R15: 값 문제가 아닌 모르는 옵션은 여전히 알 수 없는 명령이다', async () => {
+  assert.deepEqual(await runCli(['init', '--foo', '--lint-command', 'x']), {
+    code: 1,
+    stdout: '',
+    stderr: `알 수 없는 명령: init --foo --lint-command x\n${USAGE}\n`,
+  });
 });
 
 test('init 없이 lint 옵션만 주면 1로 끝난다', async () => {
@@ -419,11 +433,13 @@ test('R15, R20: scripts/lint.sh가 있으면 기본값이 없어도 --lint가 0�
 
   assert.equal(result.code, 0);
   assert.ok(result.stdout.includes('  skipped    scripts/lint.sh (이미 있음)\n'), result.stdout);
+  assert.ok(result.stdout.endsWith(`${TRUST}\n${IGNORED}\n`), result.stdout);
   assert.equal(fs.readFileSync(path.join(target, 'scripts/lint.sh'), 'utf8'), 'mine\n');
   assert.deepEqual(lintFilesIn(target), ['scripts/lint.sh', '.claude/settings.json', '.codex/hooks.json']);
 
   const again = await runInit(target, fakeSource(t), { argv: ['init', '--lint'] });
   assert.equal(again.code, 0);
+  assert.ok(!again.stdout.includes(IGNORED), again.stdout);
 });
 
 test('R20: scripts/lint.sh가 있으면 터미널이 아니어도 묻지 않고 빠진 hook을 만든다', async (t) => {
@@ -495,4 +511,30 @@ test('R14: lint 명령 질문에서 입력이 끝나면 줄을 바꾸고 만들�
   assert.ok(result.stdout.startsWith(`${ASK}lint 명령: \nharness init:`), result.stdout);
   assert.ok(result.stdout.endsWith('lint 명령을 입력하지 않아 lint hook을 만들지 않았습니다.\n'), result.stdout);
   assert.deepEqual(lintFilesIn(target), []);
+});
+
+test('R18: 남이 만든 pre-commit이나 core.hooksPath 때문에 git hook을 못 만들면 더할 줄을 알린다', async (t) => {
+  const existing = gitRepo(t, 'repo');
+  fs.writeFileSync(path.join(existing, '.git/hooks/pre-commit'), '#!/bin/sh\nexit 0\n');
+  const hooksPath = gitRepo(t, 'repo');
+  gitIn(hooksPath, ['config', 'core.hooksPath', '.husky']);
+
+  for (const target of [existing, hooksPath]) {
+    const result = await runInit(target, fakeSource(t), { argv: ['init', '--lint-command', 'true'] });
+    assert.ok(result.stdout.endsWith(`${NEXT}\n${TRUST}\n${GIT_HOOK_MISSING}\n`), result.stdout);
+  }
+});
+
+test('R18: harness가 만든 pre-commit이 있거나 git 저장소가 아니면 git hook 안내가 없다', async (t) => {
+  const repo = gitRepo(t, 'repo');
+  const source = fakeSource(t);
+  await runInit(repo, source, { argv: ['init', '--lint-command', 'true'] });
+  const plain = tmpDir(t, 'plain');
+
+  for (const target of [repo, plain]) {
+    const result = await runInit(target, source, { argv: ['init', '--lint-command', 'true'] });
+    assert.ok(!result.stdout.includes(GIT_HOOK_MISSING), result.stdout);
+  }
+  const rerun = await runInit(repo, source, { argv: ['init', '--lint'] });
+  assert.ok(rerun.stdout.includes('  unchanged  .git/hooks/pre-commit\n'), rerun.stdout);
 });

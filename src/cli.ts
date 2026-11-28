@@ -3,7 +3,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { parseArgs } from 'node:util';
 import { init, WriteError, type InitResult, type LintOptions } from './init.ts';
-import { detectLintCommand, gitPlace, LINT_SCRIPT_FILE } from './lint.ts';
+import { detectLintCommand, gitPlace, LINT_SCRIPT_FILE, NOT_REPO_NOTE } from './lint.ts';
 
 export interface Output {
   write(chunk: string): unknown;
@@ -51,7 +51,17 @@ const NO_COMMAND_NOTE = 'lint 명령을 입력하지 않아 lint hook을 만들�
 const NO_DEFAULT_ERROR =
   'harness init: 대상의 package.json에서 lint 스크립트를 찾지 못했습니다. harness init --lint-command "<명령>" 으로 명령을 주세요.';
 
+const IGNORED_COMMAND_NOTE =
+  'scripts/lint.sh가 이미 있어 --lint-command의 명령을 쓰지 않았습니다. 명령을 바꾸려면 scripts/lint.sh를 고치세요.';
+
+const GIT_HOOK_MISSING_NOTE =
+  'git pre-commit을 만들지 않았습니다. 기존 hook에 sh scripts/lint.sh 를 더하면 커밋할 때도 lint를 돕니다.';
+
+const BAD_LINT_COMMAND = '--lint-command에 한 줄짜리 명령을 주세요.';
+
 const LINT_HOOK_COUNT = 4;
+
+const PRE_COMMIT_INDEX = 1;
 
 function notTopLevelNote(topLevel: string): string {
   return `lint hook을 만들지 않았습니다. 대상이 git 저장소의 최상위 폴더가 아닙니다(${topLevel}).`;
@@ -122,7 +132,7 @@ async function decideLint(
   const place = gitPlace(realTargetDir);
   if (place.repo && !place.isTopLevel) return { note: notTopLevelNote(place.topLevel) };
 
-  if (hasScript) return { lint: { command: null } };
+  if (hasScript) return { lint: { command: null }, ...(command !== undefined ? { note: IGNORED_COMMAND_NOTE } : {}) };
   if (command !== undefined) return { lint: { command } };
   if (values.lint) {
     const detected = detectLintCommand(realTargetDir);
@@ -133,7 +143,7 @@ async function decideLint(
 
 function parse(argv: string[]) {
   try {
-    return parseArgs({
+    const parsed = parseArgs({
       args: argv,
       options: {
         help: { type: 'boolean', short: 'h' },
@@ -143,8 +153,9 @@ function parse(argv: string[]) {
       allowPositionals: true,
       strict: true,
     });
-  } catch {
-    return null;
+    return isValidCommand(parsed.values['lint-command']) ? parsed : 'badLintCommand';
+  } catch (error) {
+    return (error as { code?: string }).code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' ? 'badLintCommand' : null;
   }
 }
 
@@ -155,6 +166,11 @@ function isValidCommand(command: string | undefined): boolean {
 export async function run({ argv, cwd, skillSourceDir, stdin, stdout, stderr }: RunOptions): Promise<number> {
   const parsed = parse(argv);
 
+  if (parsed === 'badLintCommand') {
+    stderr.write(`${BAD_LINT_COMMAND}\n${USAGE_LINE}\n`);
+    return 1;
+  }
+
   if (parsed && (parsed.values.help || argv.length === 0)) {
     stdout.write(HELP);
     return 0;
@@ -163,8 +179,7 @@ export async function run({ argv, cwd, skillSourceDir, stdin, stdout, stderr }: 
   if (
     parsed &&
     parsed.positionals.length === 1 &&
-    parsed.positionals[0] === 'init' &&
-    isValidCommand(parsed.values['lint-command'])
+    parsed.positionals[0] === 'init'
   ) {
     const targetDir = path.resolve(cwd);
     try {
@@ -174,8 +189,13 @@ export async function run({ argv, cwd, skillSourceDir, stdin, stdout, stderr }: 
         return 1;
       }
       const results = init({ targetDir, skillSourceDir, lint: decision.lint });
-      const createdHook = decision.lint && results.slice(-LINT_HOOK_COUNT).some((r) => r.status === 'created');
-      const notes = [...(createdHook ? [TRUST_NOTE] : []), ...(decision.note ? [decision.note] : [])];
+      const lintResults = decision.lint ? results.slice(-LINT_HOOK_COUNT) : [];
+      const preCommit = lintResults[PRE_COMMIT_INDEX];
+      const notes = [
+        ...(lintResults.some((r) => r.status === 'created') ? [TRUST_NOTE] : []),
+        ...(preCommit?.status === 'skipped' && preCommit.note !== NOT_REPO_NOTE ? [GIT_HOOK_MISSING_NOTE] : []),
+        ...(decision.note ? [decision.note] : []),
+      ];
       stdout.write(report(targetDir, results, notes));
       return 0;
     } catch (error) {

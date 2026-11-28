@@ -106,8 +106,10 @@ lint 명령 [pnpm run lint]:
 - 터미널이 아닌 곳(파이프, CI, 에이전트)에서는 묻지 않는다. 그때는 옵션을 준다.
   - `harness init --lint`: 기본값으로 만든다. 기본값이 없으면 아무것도 쓰지 않고 1로 끝난다.
   - `harness init --lint-command "make lint"`: 이 명령으로 만든다.
-- 명령은 `scripts/lint.sh` 한 곳에만 들어간다. 바꾸려면 이 파일만 고친다. 이 파일과 `.claude/settings.json`, `.codex/hooks.json`은 커밋한다.
+- 명령은 `scripts/lint.sh` 한 곳에만 들어간다. 바꾸려면 이 파일만 고친다. `scripts/lint.sh`가 이미 있으면 `--lint-command`를 줘도 그 명령을 쓰지 않고 그렇다고 알린다. 이 파일과 `.claude/settings.json`, `.codex/hooks.json`은 커밋한다.
 - git `pre-commit`은 `.git/hooks/`에 있어 커밋되지 않는다. clone한 곳에서는 `harness init`을 다시 실행하면 빠진 hook만 다시 만든다.
+- git `pre-commit`은 같은 저장소의 모든 브랜치와 worktree가 함께 쓴다. `scripts/lint.sh`가 없는 브랜치에서는 아무것도 하지 않고 커밋을 통과시킨다.
+- 이미 다른 `pre-commit`이 있거나 `core.hooksPath`(husky 등)를 쓰면 git hook을 만들지 않는다. 그때는 기존 hook에 `sh scripts/lint.sh`를 더하라는 안내가 나온다.
 - 대상이 git 저장소의 하위 폴더(모노레포의 패키지 등)면 lint hook을 만들지 않는다. hook이 저장소 최상위의 `scripts/lint.sh`를 찾기 때문이다.
 - hook을 만든 뒤 직접 해야 하는 일:
   - Claude Code: 그 폴더의 작업 공간 신뢰 창을 수락한다.

@@ -6,6 +6,8 @@ export const LINT_SCRIPT_FILE = 'scripts/lint.sh';
 export const CLAUDE_SETTINGS_FILE = '.claude/settings.json';
 export const CODEX_HOOKS_FILE = '.codex/hooks.json';
 export const PRE_COMMIT_LABEL = 'git pre-commit';
+export const NOT_REPO_NOTE = 'git 저장소가 아님';
+export const HOOKS_PATH_NOTE = 'core.hooksPath가 설정돼 있음';
 
 const COMMAND_PLACEHOLDER = '<lint 명령>';
 
@@ -14,12 +16,14 @@ cd "$(dirname "$0")/.." || exit 2
 if output=$( (${COMMAND_PLACEHOLDER}) 2>&1 ); then
   exit 0
 fi
-printf 'lint가 실패했습니다. 아래 오류를 고친 뒤 다시 끝내세요.\\n%s\\n' "$output" >&2
+printf 'lint가 실패했습니다. 아래 오류를 고치세요.\\n%s\\n' "$output" >&2
 exit 2
 `;
 
 export const PRE_COMMIT = `#!/bin/sh
-exec sh "$(git rev-parse --show-toplevel)/scripts/lint.sh"
+script="$(git rev-parse --show-toplevel)/scripts/lint.sh"
+[ -f "$script" ] || exit 0
+exec sh "$script"
 `;
 
 export const CLAUDE_SETTINGS = `{
@@ -70,10 +74,8 @@ export type PreCommitTarget = { file: string } | { note: string };
 
 export function preCommitTarget(realTargetDir: string): PreCommitTarget {
   const hookPath = git(realTargetDir, ['rev-parse', '--git-path', 'hooks/pre-commit']);
-  if (hookPath === null) return { note: 'git 저장소가 아님' };
-  if (git(realTargetDir, ['config', '--get', 'core.hooksPath']) !== null) {
-    return { note: 'core.hooksPath가 설정돼 있음' };
-  }
+  if (hookPath === null) return { note: NOT_REPO_NOTE };
+  if (git(realTargetDir, ['config', '--get', 'core.hooksPath']) !== null) return { note: HOOKS_PATH_NOTE };
   return { file: path.resolve(realTargetDir, hookPath) };
 }
 

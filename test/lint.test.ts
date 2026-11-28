@@ -16,7 +16,7 @@ import { fakeSource, gitIn, gitRepo, isolateGit, specBlockAfter, tmpDir } from '
 
 isolateGit();
 
-const GUIDE = 'lint가 실패했습니다. 아래 오류를 고친 뒤 다시 끝내세요.\n';
+const GUIDE = 'lint가 실패했습니다. 아래 오류를 고치세요.\n';
 
 const lintResults = (results: InitResult[]) => results.slice(8);
 
@@ -265,4 +265,42 @@ test('R21: package.json이 없거나 깨졌거나 scripts.lint가 없으면 기�
   ]) {
     assert.equal(detectLintCommand(projectWith(t, files)), null, JSON.stringify(files));
   }
+});
+
+test('R18: 최상위에 scripts/lint.sh가 없는 브랜치에서는 hook이 커밋을 막지 않는다', (t) => {
+  const target = gitRepo(t, 'repo');
+  init({ targetDir: target, skillSourceDir: fakeSource(t), lint: { command: 'false' } });
+  fs.rmSync(path.join(target, 'scripts/lint.sh'));
+  fs.writeFileSync(path.join(target, 'a.txt'), 'a\n');
+  gitIn(target, ['add', 'a.txt']);
+
+  const commit = gitIn(target, ['commit', '-q', '-m', 'a']);
+
+  assert.equal(commit.status, 0, commit.stderr);
+  assert.equal(commit.stderr, '');
+});
+
+test('R18, R22: worktree에서 켠 hook은 scripts/lint.sh가 없는 원래 checkout의 커밋을 막지 않는다', (t) => {
+  const main = gitRepo(t, 'main');
+  gitIn(main, ['commit', '-q', '--allow-empty', '-m', 'init']);
+  const worktree = path.join(tmpDir(t, 'wt-parent'), 'wt');
+  gitIn(main, ['worktree', 'add', '-q', worktree]);
+  init({ targetDir: fs.realpathSync(worktree), skillSourceDir: fakeSource(t), lint: { command: 'false' } });
+  fs.writeFileSync(path.join(main, 'a.txt'), 'a\n');
+  gitIn(main, ['add', 'a.txt']);
+
+  assert.equal(gitIn(main, ['commit', '-q', '-m', 'a']).status, 0);
+  fs.writeFileSync(path.join(worktree, 'b.txt'), 'b\n');
+  gitIn(worktree, ['add', 'b.txt']);
+  assert.notEqual(gitIn(worktree, ['commit', '-q', '-m', 'b']).status, 0);
+});
+
+test('R18: harness가 만든 pre-commit이 그대로 있으면 unchanged다', (t) => {
+  const target = gitRepo(t, 'repo');
+  const source = fakeSource(t);
+  init({ targetDir: target, skillSourceDir: source, lint: { command: 'true' } });
+
+  const results = init({ targetDir: target, skillSourceDir: source, lint: { command: null } });
+
+  assert.deepEqual(lintResults(results)[1], { path: '.git/hooks/pre-commit', status: 'unchanged' });
 });

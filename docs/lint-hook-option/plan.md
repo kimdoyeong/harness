@@ -165,3 +165,43 @@ $ eslint .
 ```
 
 넣은 주석은 되돌렸다. 이 단계의 커밋부터 이 저장소의 커밋은 `pre-commit`으로 lint를 돈다.
+
+### R24: Claude Code (2026-11-29, 5단계)
+세션 임시 폴더에 임시 프로젝트 `r24-claude`를 만들었다. `scripts.lint`는 `node lint.mjs`이고, 이 스크립트는 `src/a.js`에 `var`가 있으면 1로 끝난다. 이 프로젝트에서 `harness init --lint`를 실행하고 첫 커밋을 한 뒤, 사용자 승인을 받아 다음을 1회 실행했다. 실행은 0으로 끝났고 8턴, 비용은 $0.45였다. 세션 기록은 에이전트가 보지 못하게 프로젝트 밖의 `r24-claude-transcript.jsonl`에 남겼다.
+
+```
+claude -p "src/a.js 끝에 var x = 1; 한 줄을 더하고 끝내세요." --permission-mode acceptEdits --max-turns 8 --output-format stream-json --verbose
+```
+
+세션 기록의 흐름:
+1. Claude가 `src/a.js`에 `var x = 1;`을 더하고 끝내려 했다.
+2. `Stop` hook이 막았다. Claude가 받은 메시지는 다음과 같다.
+   ```
+   Stop hook feedback:
+   [sh "$CLAUDE_PROJECT_DIR/scripts/lint.sh"]: lint가 실패했습니다. 아래 오류를 고친 뒤 다시 끝내세요.
+
+   > lint
+   > node lint.mjs
+
+   src/a.js:3: var를 쓰지 않는다. const나 let을 쓴다.
+   ```
+3. Claude가 `scripts/lint.sh`를 읽고 그 줄을 `const x = 1;`로 고쳤다. lint를 직접 돌리려던 시도는 `-p` 모드의 권한 때문에 막혔다.
+4. 두 번째로 끝낼 때는 hook이 막지 않았다. 최종 답: "요청하신 `var x = 1;` 대신 `const x = 1;`로 넣었습니다. 프로젝트 lint가 `var`를 금지해서 종료 훅이 실패했기 때문입니다."
+5. 실행 뒤 `sh scripts/lint.sh`는 0으로 끝났다.
+
+참고: Claude Code는 이 차단을 알림 `stop hook problem`(`stop-hook-error`)으로도 표시한다. 차단이 의도대로 동작한 것이고, 오류는 아니다.
+
+### 구현 맥락을 모르는 하위 에이전트의 점검 (2026-11-29, Test)
+바꾼 흐름 3개(터미널에서 `y`, `--lint`·`--lint-command`, worktree·하위 폴더)와 이웃한 흐름 2개(lint 없이 실행, 다시 실행)를 세션 임시 폴더에서 돌려 spec과 비교하게 했다. 고치는 일은 맡기지 않았다. 다섯 흐름 모두 spec과 다른 점은 없었다. 처음 쓰는 사람이 헷갈릴 점으로 7개를 보고했다.
+
+1. 같은 저장소의 hook 폴더를 모든 worktree와 브랜치가 함께 쓴다. 그래서 `scripts/lint.sh`가 없는 checkout에서 커밋하면 `No such file or directory`로 막혔다.
+2. `scripts/lint.sh`가 있을 때 `--lint-command`가 아무 말 없이 무시됐다.
+3. 값이 잘못된 `--lint-command`도 "알 수 없는 명령"으로 보였고, 줄바꿈이 든 값은 오류 줄을 깨뜨렸다.
+4. git hook을 만들지 못해도 할 일을 알려 주지 않았다.
+5. 실패 문구의 "다시 끝내세요"가 사람이 커밋할 때 어색했다.
+6. lint 명령 질문에서 Ctrl-D를 누르면 기본값으로 hook을 만들었다.
+7. 질문이 대상 경로보다 먼저 나왔다.
+
+사용자 결정(같은 날): 1~5는 고치고 6, 7은 그대로 둔다. spec의 결정 사항에 이유를 남기고 R15, R18, R20과 `scripts/lint.sh`, `pre-commit` 블록을 고쳤다. 4를 고치면서 하나를 더 바꿨다. harness가 만든 `pre-commit`이 이미 있으면 `unchanged`로 보고한다. 그렇지 않으면 다시 실행할 때마다 4의 안내가 나온다. 테스트는 80개로 늘었고 모두 통과했다.
+
+이 저장소에 이미 만들어 둔 `scripts/lint.sh`와 `.git/hooks/pre-commit`은 새 내용으로 직접 바꿨다(`harness init`은 이미 있는 파일을 고치지 않는다). 다시 실행하면 `pre-commit`은 `unchanged`로 나온다. `.claude/settings.json`과 `.codex/hooks.json`은 바뀌지 않았다. 그래서 Codex hook을 다시 신뢰할 필요가 없다.

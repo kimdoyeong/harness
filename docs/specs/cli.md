@@ -1,5 +1,5 @@
 # Spec: cli
-Author: Doyeong Kim. Status: approved (2026-11-29). Intent: `docs/lint-hook-option/intent.md` (approved 2026-11-27). 이전 주기: `docs/archive/scaffold-cli-intent-2026-11-27.md` (approved 2026-11-25).
+Author: Doyeong Kim. Status: draft. Intent: `docs/lint-hook-option/intent.md` (approved 2026-11-27). 이전 주기: `docs/archive/scaffold-cli-intent-2026-11-27.md` (approved 2026-11-25).
 Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에 입력과 출력의 예시를 적는다.
 
 ## 우려 사항
@@ -53,6 +53,15 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 - R15에 "`scripts/lint.sh`가 없을 때" 조건과 줄바꿈 금지를 더했다. 이유: `scripts/lint.sh`가 있는데 `--lint`를 주고 기본값이 없으면 R15(오류)와 R20(빠진 hook 만들기)이 어긋났다. R20을 앞세운다. 줄바꿈이 든 명령은 `scripts/lint.sh`를 깨뜨린다.
 - R26을 더했다. 이유: 대상이 git 저장소의 하위 폴더면 `pre-commit`과 Codex hook이 최상위의 `scripts/lint.sh`를 찾아 매번 실패한다. 버린 안: hook에 대상 경로를 박아 넣기.
 - `scripts/lint.sh`에서 lint 명령을 `( )`로 묶었다. 이유: `a && b 2>&1`처럼 이은 명령은 `2>&1`이 마지막 명령에만 걸려 앞 명령의 stderr를 놓친다.
+
+2026-11-29 Test 단계에서 고친 것. 구현 맥락을 모르는 하위 에이전트의 점검에서 나왔고, 같은 날 사용자가 결정했다.
+
+- git `pre-commit`은 최상위에 `scripts/lint.sh`가 없으면 통과한다(R18). 이유: 같은 저장소의 모든 브랜치와 worktree가 hook을 함께 써서, `scripts/lint.sh`가 없는 브랜치(머지 전의 `main` 등)에서 커밋이 "파일 없음"으로 막혔다.
+- `scripts/lint.sh`가 있어 `--lint-command`를 쓰지 않았으면 그 사실을 알린다(R20). 이유: 0으로 끝나고 아무 말이 없어 명령이 바뀐 줄 알기 쉬웠다.
+- `--lint-command`의 값이 잘못되면 "알 수 없는 명령" 대신 값 문제라고 알린다(R15). 이유: 옵션을 지원하지 않는 것처럼 읽혔고, 줄바꿈이 든 값은 오류 줄을 깨뜨렸다.
+- git hook을 만들지 못했으면 기존 hook에 더할 줄을 알린다(R18). 기존 `pre-commit`이 harness가 만든 것과 같으면 `unchanged`로 보고하고 안내하지 않는다. 이유: 그렇지 않으면 다시 실행할 때마다 안내가 나온다.
+- `scripts/lint.sh`의 실패 문구를 "아래 오류를 고치세요."로 바꿨다. 이유: 사람이 커밋하다 볼 때 "다시 끝내세요"가 어색했다.
+- 바꾸지 않은 것: lint 명령 질문의 Ctrl-D는 빈 답과 같다(기본값이 있으면 그것을 쓴다). 질문은 `harness init: <경로>` 줄보다 먼저 나온다.
 
 ## 현재 상태
 코드에서 확인한 사실(2026-11-25, 브랜치 `scaffold-cli`).
@@ -110,12 +119,12 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 |---|---|---|
 | R13 | stdin과 stdout이 모두 터미널이고, `--lint`와 `--lint-command`가 없고, 대상에 `scripts/lint.sh`가 없으면 파일을 쓰기 전에 lint를 강제할지 묻는다. `y`나 `yes`(대소문자 무시)면 lint 명령을 묻고, 그 밖의 답이나 빈 답이면 lint hook 파일을 하나도 만들지 않는다. | 자동 테스트: 터미널로 표시한 가짜 stdin/stdout으로 `y`, `n`, 빈 답을 주고 출력과 파일 목록을 본다. |
 | R14 | lint 명령 질문은 R21의 기본값이 있으면 `[기본값]`으로 보여 주고 빈 답이면 그것을 쓴다. 기본값이 없는데 빈 답이면 lint hook 파일을 만들지 않고 출력 끝에 `lint 명령을 입력하지 않아 lint hook을 만들지 않았습니다.`를 쓴다. | 자동 테스트: 기본값이 있는 경우와 없는 경우에 빈 답과 직접 입력한 답을 준다. |
-| R15 | 대상에 `scripts/lint.sh`가 없을 때, `harness init --lint`는 묻지 않고 R21의 기본값으로 lint hook 파일을 만든다. 기본값이 없으면 아무 파일도 쓰지 않고 이유를 stderr에 출력하고 1로 끝난다. `harness init --lint-command <명령>`은 묻지 않고 그 명령으로 만든다. `--lint`와 함께 주면 `--lint-command`의 명령을 쓴다. 값이 비었거나, 없거나, 줄바꿈이 있으면 사용법 오류로 1로 끝난다. `scripts/lint.sh`가 이미 있으면 두 옵션 모두 R20을 따른다. | 자동 테스트: `scripts.lint`가 있는 대상과 없는 대상에서 `--lint`, `--lint-command "true"`, 두 옵션을 함께, `--lint-command`만(값 없음), 줄바꿈이 든 값으로 실행한다. `scripts/lint.sh`가 있고 `scripts.lint`가 없는 대상에서 `--lint`가 0으로 끝난다. 실패한 경우는 실행 전후 파일 목록이 같다. |
+| R15 | 대상에 `scripts/lint.sh`가 없을 때, `harness init --lint`는 묻지 않고 R21의 기본값으로 lint hook 파일을 만든다. 기본값이 없으면 아무 파일도 쓰지 않고 이유를 stderr에 출력하고 1로 끝난다. `harness init --lint-command <명령>`은 묻지 않고 그 명령으로 만든다. `--lint`와 함께 주면 `--lint-command`의 명령을 쓴다. 값이 비었거나, 없거나, 줄바꿈이 있으면 stderr에 `--lint-command에 한 줄짜리 명령을 주세요.`와 사용법 줄을 쓰고 1로 끝난다. `scripts/lint.sh`가 이미 있으면 두 옵션 모두 R20을 따른다. | 자동 테스트: `scripts.lint`가 있는 대상과 없는 대상에서 `--lint`, `--lint-command "true"`, 두 옵션을 함께, `--lint-command`만(값 없음), 줄바꿈이 든 값으로 실행한다. `scripts/lint.sh`가 있고 `scripts.lint`가 없는 대상에서 `--lint`가 0으로 끝난다. 실패한 경우는 실행 전후 파일 목록이 같다. |
 | R16 | 터미널이 아니고 `--lint`와 `--lint-command`가 없으면 묻지 않고 lint hook 파일을 만들지 않으며, 출력 끝에 그 사실과 `--lint`를 한 줄로 알린다. | 자동 테스트: 터미널이 아닌 stdin으로 실행한 출력과 파일 목록. |
 | R17 | `scripts/lint.sh`는 대상 루트에서 lint 명령을 돌린다. 성공하면 아무것도 출력하지 않고 0, 실패하면 안내 한 줄과 명령의 출력을 stderr에 쓰고 2로 끝난다. 실행 권한이 있다. | 자동 테스트: 명령이 `true`, `false`인 스크립트를 대상의 하위 폴더에서 실행해 stdout, stderr, 종료 코드를 본다. |
-| R18 | git hook: 대상이 git 저장소이고 `core.hooksPath`가 없고 `git rev-parse --git-path hooks/pre-commit`의 파일이 없으면, 그 경로에 `scripts/lint.sh`를 부르는 실행 파일을 만든다. 이미 있거나 `core.hooksPath`가 있거나 git 저장소가 아니면 `skipped`로 이유와 함께 보고한다. | 자동 테스트: 임시 git 저장소에서 lint가 실패하는 명령으로 만든 뒤 `git commit`이 0이 아닌 코드로 끝나고, 성공하는 명령이면 커밋된다. `pre-commit`이 있는 경우, `core.hooksPath`가 있는 경우, git이 아닌 폴더를 각각 본다. |
+| R18 | git hook: 대상이 git 저장소이고 `core.hooksPath`가 없고 `git rev-parse --git-path hooks/pre-commit`의 파일이 없으면, 그 경로에 `scripts/lint.sh`를 부르는 실행 파일을 만든다. 이미 있는데 내용이 harness가 만드는 것과 같으면 `unchanged`, 다르면 `skipped`(이미 있음)다. `core.hooksPath`가 있거나 git 저장소가 아니면 `skipped`로 이유와 함께 보고한다. hook은 커밋하는 브랜치의 최상위에 `scripts/lint.sh`가 없으면 아무것도 하지 않고 0으로 끝난다(같은 저장소의 다른 브랜치와 worktree가 이 hook을 함께 쓴다). 이미 있거나 `core.hooksPath` 때문에 만들지 않았으면 출력 끝에 `git pre-commit을 만들지 않았습니다. 기존 hook에 sh scripts/lint.sh 를 더하면 커밋할 때도 lint를 돕니다.`를 쓴다. | 자동 테스트: 임시 git 저장소에서 lint가 실패하는 명령으로 만든 뒤 `git commit`이 0이 아닌 코드로 끝나고, 성공하는 명령이면 커밋된다. `pre-commit`이 있는 경우(harness가 만든 내용과 다른 내용), `core.hooksPath`가 있는 경우, git이 아닌 폴더를 각각 보고 안내 줄을 본다. `scripts/lint.sh`를 지운 커밋도 hook이 막지 않는다. |
 | R19 | 에이전트 hook: `.claude/settings.json`과 `.codex/hooks.json`이 없으면 각각 아래 내용으로 만든다. 있으면 건드리지 않고 `skipped`로 보고한다. | 자동 테스트: 생성된 내용이 spec의 코드 블록과 같다. 이미 있는 파일은 내용과 수정 시각이 그대로다. |
-| R20 | 대상에 `scripts/lint.sh`가 있으면(harness가 만들었는지와 상관없이) 묻지 않고(`--lint`가 없어도, 터미널이 아니어도) 빠진 lint hook 파일만 만든다. `scripts/lint.sh`는 `skipped`이고 내용이 그대로다. | 자동 테스트: 첫 실행 뒤 `.git/hooks/pre-commit`을 지우고 다시 실행하면 그 파일만 `created`다. |
+| R20 | 대상에 `scripts/lint.sh`가 있으면(harness가 만들었는지와 상관없이) 묻지 않고(`--lint`가 없어도, 터미널이 아니어도) 빠진 lint hook 파일만 만든다. `scripts/lint.sh`는 `skipped`이고 내용이 그대로다. 이때 `--lint-command`를 줬으면 출력 끝에 `scripts/lint.sh가 이미 있어 --lint-command의 명령을 쓰지 않았습니다. 명령을 바꾸려면 scripts/lint.sh를 고치세요.`를 쓴다. | 자동 테스트: 첫 실행 뒤 `.git/hooks/pre-commit`을 지우고 다시 실행하면 그 파일만 `created`다. |
 | R21 | lint 명령의 기본값: 대상의 `package.json`에 `scripts.lint`가 있으면 `<pm> run lint`다. `<pm>`은 `packageManager` 필드의 이름(`pnpm@12.21.0`이면 `pnpm`), 없으면 잠금 파일(`pnpm-lock.yaml`→`pnpm`, `yarn.lock`→`yarn`, `bun.lock`·`bun.lockb`→`bun`), 그것도 없으면 `npm`이다. `package.json`이 없거나 읽지 못하거나 `scripts.lint`가 없으면 기본값이 없다. | 자동 테스트: 각 경우의 기본값. |
 | R22 | R7의 예외: 쓰기는 대상 폴더 아래와, R18에서 git이 알려 준 `pre-commit` 한 파일에만 한다. 이 예외를 위해 `git` 명령을 실행하지만 네트워크는 쓰지 않는다. | 자동 테스트: git worktree를 대상으로 실행하면 원래 저장소의 hook 폴더에만 `pre-commit`이 생기고 그 경로가 절대 경로로 출력된다. 코드 검토: 실행하는 외부 명령이 `git rev-parse`, `git config --get`뿐이다. |
 | R23 | lint hook 파일을 하나라도 만든 실행은 끝에 Claude Code 작업 공간 신뢰와 Codex 프로젝트·`/hooks` 신뢰가 필요하다는 안내를 출력한다. | 자동 테스트: 출력이 아래 예시와 같다. |
@@ -280,11 +289,34 @@ harness init: /Users/me/some-project
   skipped    .codex/hooks.json (이미 있음)
 ```
 
-git hook을 만들지 않는 경우의 줄:
+git hook의 그 밖의 줄:
 ```
+  unchanged  .git/hooks/pre-commit
   skipped    .git/hooks/pre-commit (이미 있음)
   skipped    git pre-commit (core.hooksPath가 설정돼 있음)
   skipped    git pre-commit (git 저장소가 아님)
+```
+`unchanged`는 harness가 만든 것과 내용이 같은 경우다. 위의 둘째, 셋째 줄이면 출력 끝에 다음 안내가 붙는다.
+```
+git pre-commit을 만들지 않았습니다. 기존 hook에 sh scripts/lint.sh 를 더하면 커밋할 때도 lint를 돕니다.
+```
+
+`scripts/lint.sh`가 있는데 `--lint-command`를 준 경우:
+```
+$ harness init --lint-command "make lint"
+...
+  skipped    scripts/lint.sh (이미 있음)
+...
+scripts/lint.sh가 이미 있어 --lint-command의 명령을 쓰지 않았습니다. 명령을 바꾸려면 scripts/lint.sh를 고치세요.
+```
+
+`--lint-command`의 값이 없거나, 비었거나, 줄바꿈이 있는 경우:
+```
+$ harness init --lint-command ""
+--lint-command에 한 줄짜리 명령을 주세요.
+사용법: harness init [--lint | --lint-command <명령>]
+$ echo $?
+1
 ```
 
 worktree에서는 hook 경로가 대상 밖이라 절대 경로로 보인다:
@@ -330,14 +362,16 @@ cd "$(dirname "$0")/.." || exit 2
 if output=$( (<lint 명령>) 2>&1 ); then
   exit 0
 fi
-printf 'lint가 실패했습니다. 아래 오류를 고친 뒤 다시 끝내세요.\n%s\n' "$output" >&2
+printf 'lint가 실패했습니다. 아래 오류를 고치세요.\n%s\n' "$output" >&2
 exit 2
 ```
 
 git `pre-commit` (실행 권한 있음)
 ```sh
 #!/bin/sh
-exec sh "$(git rev-parse --show-toplevel)/scripts/lint.sh"
+script="$(git rev-parse --show-toplevel)/scripts/lint.sh"
+[ -f "$script" ] || exit 0
+exec sh "$script"
 ```
 
 `.claude/settings.json`
