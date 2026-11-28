@@ -13,7 +13,10 @@ const COMMAND_PLACEHOLDER = '<lint 명령>';
 
 export const LINT_SCRIPT_TEMPLATE = `#!/bin/sh
 cd "$(dirname "$0")/.." || exit 2
-if output=$( (${COMMAND_PLACEHOLDER}) 2>&1 ); then
+harness_lint() {
+  ${COMMAND_PLACEHOLDER}
+}
+if output=$(harness_lint 2>&1); then
   exit 0
 fi
 printf 'lint가 실패했습니다. 아래 오류를 고치세요.\\n%s\\n' "$output" >&2

@@ -1,5 +1,5 @@
 # Spec: cli
-Author: Doyeong Kim. Status: approved (2026-11-29). Intent: `docs/lint-hook-option/intent.md` (approved 2026-11-27). 이전 주기: `docs/archive/scaffold-cli-intent-2026-11-27.md` (approved 2026-11-25).
+Author: Doyeong Kim. Status: draft. Intent: `docs/lint-hook-option/intent.md` (approved 2026-11-27). 이전 주기: `docs/archive/scaffold-cli-intent-2026-11-27.md` (approved 2026-11-25).
 Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에 입력과 출력의 예시를 적는다.
 
 ## 우려 사항
@@ -62,6 +62,11 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 - git hook을 만들지 못했으면 기존 hook에 더할 줄을 알린다(R18). 기존 `pre-commit`이 harness가 만든 것과 같으면 `unchanged`로 보고하고 안내하지 않는다. 이유: 그렇지 않으면 다시 실행할 때마다 안내가 나온다.
 - `scripts/lint.sh`의 실패 문구를 "아래 오류를 고치세요."로 바꿨다. 이유: 사람이 커밋하다 볼 때 "다시 끝내세요"가 어색했다.
 - 바꾸지 않은 것: lint 명령 질문의 Ctrl-D는 빈 답과 같다(기본값이 있으면 그것을 쓴다). 질문은 `harness init: <경로>` 줄보다 먼저 나온다.
+
+2026-11-29 Deploy 검토(`/code-review`)에서 고친 것.
+
+- `scripts/lint.sh`가 lint 명령을 `$( (<명령>) 2>&1 )` 한 줄에 끼우던 것을 함수 `harness_lint`의 본문 한 줄로 옮겼다. 이유: 명령이 `(`로 시작하면 `((…))`가 되어 bash가 산술식으로 읽었고, 명령 끝의 `# 주석`이 닫는 괄호까지 주석으로 만들어 항상 문법 오류(2)가 났다. 그러면 모든 커밋과 에이전트 종료가 막힌다. 함수 호출에 `2>&1`을 걸므로 이은 명령의 stderr도 그대로 모은다. macOS `/bin/sh`와 `dash`에서 `(true)`, `true # 주석`, `(cd / && echo hi; false)`, `echo first >&2 && false`를 확인했다.
+- "사용법과 오류" 예시의 도움말과 사용법 줄이 예전 것이었다. 도움말은 "도움말" 절 하나에만 두고, 사용법 줄을 지금 출력으로 고쳤다. 이유: `AGENTS.md`의 "출력, 도움말을 바꾸면 spec의 예시도 같이 고친다"를 어겼다.
 
 ## 현재 상태
 코드에서 확인한 사실(2026-11-25, 브랜치 `scaffold-cli`).
@@ -182,17 +187,11 @@ $ echo $?
 ```
 
 ### 사용법과 오류
+도움말은 아래 "도움말"에 있다.
 ```
-$ harness --help
-사용법: harness init
-
-  init    현재 폴더에 ai-sdlc 스킬, docs 뼈대, AGENTS.md를 만든다.
-          스킬은 Claude Code용 .claude/skills/와 Codex용 .agents/skills/에 함께 넣는다.
-          스킬 파일은 항상 최신으로 덮어쓰고, 이미 있는 docs와 AGENTS.md는 건드리지 않는다.
-
 $ harness foo
 알 수 없는 명령: foo
-사용법: harness init
+사용법: harness init [--lint | --lint-command <명령>]
 $ echo $?
 1
 ```
@@ -350,7 +349,6 @@ $ harness --help
   --lint                  묻지 않고 lint hook을 만든다. lint 명령은 package.json의 lint 스크립트에서 찾는다.
   --lint-command <명령>   묻지 않고 이 명령으로 lint hook을 만든다.
 ```
-"사용법과 오류"의 `사용법: harness init` 줄도 `사용법: harness init [--lint | --lint-command <명령>]`로 바뀐다.
 
 ### 생성되는 lint hook 파일
 `<lint 명령>`은 R14, R15에서 정한 명령이 그대로 들어간다.
@@ -359,7 +357,10 @@ $ harness --help
 ```sh
 #!/bin/sh
 cd "$(dirname "$0")/.." || exit 2
-if output=$( (<lint 명령>) 2>&1 ); then
+harness_lint() {
+  <lint 명령>
+}
+if output=$(harness_lint 2>&1); then
   exit 0
 fi
 printf 'lint가 실패했습니다. 아래 오류를 고치세요.\n%s\n' "$output" >&2

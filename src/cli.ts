@@ -116,6 +116,14 @@ async function ask(
   }
 }
 
+function lintScriptExists(realTargetDir: string): boolean {
+  try {
+    return fs.lstatSync(path.join(realTargetDir, LINT_SCRIPT_FILE), { throwIfNoEntry: false }) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 async function decideLint(
   realTargetDir: string,
   values: LintValues,
@@ -124,7 +132,7 @@ async function decideLint(
 ): Promise<LintDecision> {
   const command = values['lint-command'];
   const flagged = values.lint === true || command !== undefined;
-  const hasScript = fs.lstatSync(path.join(realTargetDir, LINT_SCRIPT_FILE), { throwIfNoEntry: false }) !== undefined;
+  const hasScript = lintScriptExists(realTargetDir);
   const interactive = stdin.isTTY === true && stdout.isTTY === true;
 
   if (!flagged && !hasScript && !interactive) return { note: NOT_ASKED_NOTE };

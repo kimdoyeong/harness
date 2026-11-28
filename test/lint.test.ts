@@ -57,7 +57,18 @@ test('R17: 하위 폴더에서 불러도 대상 루트에서 명령을 돌린다
 });
 
 test('R17: lint 명령에 $가 들어가도 그대로 넣는다', () => {
-  assert.ok(lintScript('echo $& $1').includes('if output=$( (echo $& $1) 2>&1 ); then\n'));
+  assert.ok(lintScript('echo $& $1').includes('harness_lint() {\n  echo $& $1\n}\n'));
+});
+
+test('R17: 괄호로 시작하거나 주석으로 끝나는 명령도 그대로 돈다', (t) => {
+  assert.equal(runLintScript(t, '(true)').status, 0);
+  assert.equal(runLintScript(t, 'true # 주석').status, 0);
+  assert.deepEqual(outcome(runLintScript(t, '(cd / && echo hi; false)')), {
+    status: 2,
+    stdout: '',
+    stderr: `${GUIDE}hi\n`,
+  });
+  assert.equal(runLintScript(t, 'false # 주석').status, 2);
 });
 
 test('R19: 만드는 파일의 내용은 spec에 적힌 그대로다', () => {

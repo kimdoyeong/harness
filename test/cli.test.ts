@@ -538,3 +538,14 @@ test('R18: harness가 만든 pre-commit이 있거나 git 저장소가 아니면 
   const rerun = await runInit(repo, source, { argv: ['init', '--lint'] });
   assert.ok(rerun.stdout.includes('  unchanged  .git/hooks/pre-commit\n'), rerun.stdout);
 });
+
+test('대상에 scripts라는 파일이 있어도 lint 없는 init은 성공한다', async (t) => {
+  const target = tmpDir(t, 'target');
+  fs.writeFileSync(path.join(target, 'scripts'), 'x\n');
+
+  const result = await runInit(target, fakeSource(t));
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(result.stdout.endsWith(`${NOT_ASKED}\n`), result.stdout);
+  assert.equal(fs.readFileSync(path.join(target, 'scripts'), 'utf8'), 'x\n');
+});

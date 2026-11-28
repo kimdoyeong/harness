@@ -205,3 +205,18 @@ claude -p "src/a.js 끝에 var x = 1; 한 줄을 더하고 끝내세요." --perm
 사용자 결정(같은 날): 1~5는 고치고 6, 7은 그대로 둔다. spec의 결정 사항에 이유를 남기고 R15, R18, R20과 `scripts/lint.sh`, `pre-commit` 블록을 고쳤다. 4를 고치면서 하나를 더 바꿨다. harness가 만든 `pre-commit`이 이미 있으면 `unchanged`로 보고한다. 그렇지 않으면 다시 실행할 때마다 4의 안내가 나온다. 테스트는 80개로 늘었고 모두 통과했다.
 
 이 저장소에 이미 만들어 둔 `scripts/lint.sh`와 `.git/hooks/pre-commit`은 새 내용으로 직접 바꿨다(`harness init`은 이미 있는 파일을 고치지 않는다). 다시 실행하면 `pre-commit`은 `unchanged`로 나온다. `.claude/settings.json`과 `.codex/hooks.json`은 바뀌지 않았다. 그래서 Codex hook을 다시 신뢰할 필요가 없다.
+
+### Deploy 검토 (`/code-review`, 2026-11-29)
+새 맥락에서 `main` 대비 이 브랜치를 검토했다. 중요 3개, 사소한 것 7개가 나왔다.
+
+고친 것:
+- 중요 1, `scripts/lint.sh`의 명령 끼우기: 명령이 `(`로 시작하거나 `# 주석`으로 끝나면 스크립트가 항상 2로 끝났다. 명령을 함수 `harness_lint`의 본문으로 옮겼다(spec 블록도 고침). 회귀 테스트 "괄호로 시작하거나 주석으로 끝나는 명령도 그대로 돈다"는 예전 코드에서 예상대로 실패했다(`expected: 0, actual: 2`).
+- 중요 2, ENOTDIR 회귀: 대상에 `scripts`라는 일반 파일이 있으면 lint와 상관없는 `harness init`도 `오류: ENOTDIR`로 1을 냈다. `scripts/lint.sh` 확인에서 나는 오류를 "없음"으로 본다. 회귀 테스트 "대상에 scripts라는 파일이 있어도 lint 없는 init은 성공한다"는 예전 코드에서 같은 오류로 실패했다.
+- 사소한 것 하나: spec "사용법과 오류" 예시가 예전 도움말이었다(`AGENTS.md` 규칙 위반). 고쳤다.
+- 이 저장소의 `scripts/lint.sh`를 새 내용으로 바꿨다.
+
+고치지 않은 것:
+- 중요 3: 커밋하지 않은 `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` 변경이 패키지를 자기 자신에 의존하게 만든다(`node_modules/harness -> ..` 순환). 이 브랜치의 커밋에는 없다. 우려 6의 결정대로 손대지 않았고 사용자에게 다시 알린다.
+- 사소한 것 6개는 사용자가 정한다.
+
+`pnpm test`: 82개 통과, 0개 실패. `src/` 줄 커버리지는 99.68%다.
