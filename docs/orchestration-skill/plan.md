@@ -1,0 +1,124 @@
+# Plan: orchestration 스킬
+Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/cli.md`, `docs/specs/skills.md` (approved 2026-11-29). Intent: `docs/orchestration-skill/intent.md`.
+
+아래에서 "cli R27"은 `docs/specs/cli.md`의 R27, "skills R5"는 `docs/specs/skills.md`의 R5다.
+
+## 확인이 필요한 우려 사항
+1. **실제 세션 확인(skills R11)의 방법과 비용.** 세 세션 모두 부모 Claude Code를 이 세션이 hc로 띄우고, 연습용 저장소에서 "서로 독립인 두 작업을 하위 에이전트에게 나눠 맡겨라"를 시킨다. 띄우는 에이전트는 모두 9개다.
+   - (1) 부모 Claude Code 1개, Codex 하위 에이전트 2개.
+   - (2) 부모 1개, Claude Code 하위 에이전트 2개. `codex`가 없는 `PATH`를 쓴다(`hc`와 `claude`만 링크한 폴더와 시스템 폴더).
+   - (3) 부모 1개, Agent 도구 하위 에이전트 2개. `$HC_TERMINAL_ID`를 지운 채 띄운다(`env -u HC_TERMINAL_ID -u HC_TERMINAL_SOCKET claude`).
+   - 제안: 연습용 저장소는 세션 임시 폴더에 새로 만든다(`orch-practice`). 처음 여는 폴더라서 Codex 하위 에이전트의 신뢰 창이 뜨고, 부모가 같은 폴더의 신뢰 창을 수락하는지(skills R7)를 볼 수 있다. 부모 자신의 신뢰 창은 이 세션이 수락한다. 그 결과 `~/.codex/config.toml`과 `~/.claude.json`에 이 폴더가 신뢰한 프로젝트로 남는다. 지우는 일은 사용자가 정한다(`hc-smoke` 항목과 함께).
+   - 제안: 부모는 `--permission-mode auto`로 띄운다. 부모가 hc 명령마다 승인을 물으면 확인이 진행되지 않기 때문이다. 부모의 권한 모드는 스킬이 정하지 않는다. 하위 에이전트는 스킬대로 사용자 설정을 쓴다.
+   - 안: 이미 신뢰한 `hc-smoke`를 다시 쓴다. 설정에 새 항목이 생기지 않는 대신 신뢰 창 흐름을 확인하지 못한다.
+   - Test 단계의 "구현한 맥락을 모르는 하위 에이전트" 점검도 이 스킬로 한다. hc로 Codex 1개를 띄워 읽기 전용으로 점검하게 한다. 그래서 위 9개에 1개가 더해진다.
+2026-11-29 사용자 결정: 제안대로 한다. 새 연습용 저장소 `orch-practice`를 쓰고, 부모는 `--permission-mode auto`로 띄우며, 띄우는 에이전트는 모두 10개다.
+
+## 구현 단계
+단계마다 한 커밋이고, 테스트는 같은 커밋에 넣는다. 2와 3은 같은 파일(`src/cli.ts`, `test/cli.test.ts`)을 고치므로 차례로 한다. 병렬 작업은 하지 않는다.
+
+### 1. orchestration 스킬 파일 (skills R1~R10, cli R29)
+- `.claude/skills/orchestration/SKILL.md`를 새로 쓴다. 한국어이고, `docs/specs/skills.md`의 요구사항과 결정을 절차로 옮긴다. 순서는 이렇다.
+  1. frontmatter: `name: orchestration`, `description`은 "작업을 하위 에이전트에게 나눠 맡길 때 먼저 읽으시오. hc(herdr-core)로 Codex를 먼저, 없으면 Claude Code를 띄우고, 기다리고, 보고를 확인하고, 정리하는 절차를 정한다."와 같은 문장이다(R1).
+  2. 언제 나눠 맡기는가, 띄운 뒤 알리기(R3).
+  3. 위임 방법 고르기: `[ -n "$HC_TERMINAL_ID" ] && hc ls >/dev/null 2>&1`이면 hc로 맡긴다. 아니면 Agent 도구로 맡기고 한 줄로 알린다(R2).
+  4. 작업 나누기와 작업 글 양식(R4, R9의 보고 줄 포함).
+  5. 에이전트 고르기와 Codex 대체(R5).
+  6. 띄우기, 준비 기다리기, 작업 보내기(R6).
+  7. `blocked` 다루기(R7).
+  8. 기다리기(R8).
+  9. 보고 받기와 확인(R9).
+  10. 정리, 그리고 `hc --skill` 안내(R10).
+  - 명령 예시는 spec의 "화면과 인터페이스"와 같게 한다. hc 설명서에서 이 스킬에 쓰는 것만 옮긴다.
+- `.agents/skills/orchestration/SKILL.md`: 위 파일의 사본이다(cli R29).
+- `AGENTS.md`(이 저장소): "스킬" 절의 원본 설명에 다음을 더한다. `.claude/skills/orchestration/`도 `harness init`이 복사하는 원본이고, 대상에는 Claude Code용에만 설치한다. 사본 `.agents/skills/orchestration/`도 내용이 다르면 `pnpm test`가 실패한다.
+- 테스트: 새 파일 `test/skills.test.ts`.
+  - skills R1: `.claude/skills/orchestration/SKILL.md`의 frontmatter에서 `name`이 `orchestration`이고 `description`이 비어 있지 않다.
+  - cli R29: 이 저장소의 두 orchestration 폴더의 `hashes()`가 같다.
+
+### 2. `harness init`이 orchestration을 설치한다 (cli R27, R30)
+- `src/init.ts`
+  - `ORCHESTRATION_DEST = '.claude/skills/orchestration'`을 더한다.
+  - `InitOptions`에 `orchestrationSourceDir?: string`을 더한다.
+  - `init()`은 `SKILL_DESTS` 반복이 끝난 뒤, `docs/STATUS.md`보다 앞에 `syncSkill`로 orchestration을 쓴다. `readSkill`과 `syncSkill`을 그대로 쓰므로 `.DS_Store` 제외, 덮어쓰기, 심볼릭 링크 검사가 ai-sdlc와 같다.
+- `src/cli.ts`
+  - `RunOptions`에 `orchestrationSourceDir: string`(필수)을 더해 `init()`에 넘긴다.
+  - `HELP`를 spec의 "도움말"로 바꾼다.
+- `bin/harness.ts`: `path.resolve(here, '../.claude/skills/orchestration')`를 넘긴다.
+- 테스트
+  - `test/helpers.ts`: `fakeOrchestration(t)`를 더한다. `SKILL.md` 한 파일짜리 임시 폴더다. `realOrchestrationDir`도 더한다.
+  - `test/init.test.ts`
+    - 빈 폴더에서 orchestration 원본과 대상의 해시가 같고 `.agents/skills/orchestration`이 없다.
+    - 대상에서 고친 파일은 다시 실행하면 `updated`로 원본 내용이 된다.
+    - `.DS_Store`는 복사하지 않는다.
+    - 실제 저장소 폴더를 원본으로 써도 같다.
+    - 대상이 이 저장소 자신이면 `unchanged`다(R8).
+  - `test/cli.test.ts`
+    - `runInit`이 `fakeOrchestration`을 넘긴다.
+    - `CREATED`와 R5 두 실행의 기대 출력에 `.claude/skills/orchestration/SKILL.md` 줄을 넣는다.
+    - `HELP` 상수를 바꾼다. "도움말은 spec의 예시와 같다" 테스트가 spec과 비교한다.
+    - bin 테스트를 더한다. 임시 폴더에서 `bin/harness.ts init`을 실행하면 실제 orchestration 원본과 같은 파일이 생긴다.
+  - `test/lint.test.ts`: `init()`만 부르고 출력은 비교하지 않으므로 고치지 않는다.
+
+### 3. hc가 없을 때의 안내 (cli R28)
+- `src/cli.ts`
+  - `RunOptions`에 `pathEnv: string | undefined`(필수)를 더한다.
+  - `hasExecutable(pathEnv, 'hc')`를 더한다. `pathEnv`를 `path.delimiter`로 나누고 빈 항목은 건너뛴다. 각 폴더의 `hc`가 `fs.statSync`로 파일이고(심볼릭 링크는 따라간다) `fs.accessSync(…, X_OK)`를 통과하면 참이다.
+  - 거짓이면 `notes`의 맨 뒤에 spec의 문구를 더한다. `WriteError`로 끝날 때는 붙이지 않는다(그때는 안내 줄을 모두 붙이지 않는다).
+- `bin/harness.ts`: `process.env.PATH`를 넘긴다.
+- 테스트
+  - 실행할 수 있는 가짜 `hc`가 든 고정 폴더 `test/fixtures/hc-bin/hc`(`#!/bin/sh` 다음 `exit 0`, 실행 권한)를 커밋한다.
+  - `runInit`과 `runCli`는 기본으로 이 폴더를 `pathEnv`로 준다. 그래서 기존 기대 출력은 바뀌지 않는다.
+  - 새 테스트: `pathEnv`가 빈 폴더일 때, 실행 권한 없는 `hc`만 있을 때, `hc`라는 폴더만 있을 때, `undefined`일 때는 안내가 맨 뒤에 붙고 종료 코드가 0이다. 가짜 `hc`가 있으면 안내가 없다. spec의 "hc가 없는 경우" 예시처럼 터미널이 아닌 입력에서 lint 안내 다음에 온다.
+  - bin 테스트에 `PATH`를 빈 폴더로 준 실행을 더한다.
+
+### 4. 문서 (cli R10)
+- `README.md`
+  - 첫머리 "지금은 ai-sdlc 스킬 하나"를 고친다.
+  - orchestration 절을 더한다: 무엇을 하는지, Claude Code 전용인 것, hc와 Codex가 필요하고 없으면 무엇으로 대신하는지.
+  - `harness init`의 출력 예시와 "다시 실행했을 때" 표에 orchestration을 넣는다.
+- `package.json`의 `description`에 orchestration 스킬을 넣는다.
+
+## 바뀌는 파일
+| 파일 | 내용 | 단계 |
+|---|---|---|
+| `.claude/skills/orchestration/SKILL.md` | 새 스킬 | 1 |
+| `.agents/skills/orchestration/SKILL.md` | 사본 | 1 |
+| `AGENTS.md` | 원본·사본 설명 | 1 |
+| `test/skills.test.ts` | 새 테스트 | 1 |
+| `src/init.ts` | orchestration 설치 | 2 |
+| `src/cli.ts` | 원본 경로, 도움말, hc 안내 | 2, 3 |
+| `bin/harness.ts` | 원본 경로, `PATH` | 2, 3 |
+| `test/helpers.ts` | `fakeOrchestration`, `realOrchestrationDir`, 가짜 hc 폴더 경로 | 2, 3 |
+| `test/init.test.ts` | 설치 테스트 | 2 |
+| `test/cli.test.ts` | 출력, 도움말, bin, hc 안내 테스트 | 2, 3 |
+| `test/fixtures/hc-bin/hc` | 가짜 hc | 3 |
+| `README.md`, `package.json` | 문서 | 4 |
+| `docs/orchestration-skill/plan.md` | 구현이 달라지면 같은 커밋에서 고침 | 모두 |
+
+## 리스크
+- **Claude Code 하위 에이전트가 보고할 때마다 막힌다.** 이 컴퓨터의 `~/.claude/settings.json`에는 `defaultMode`도 hc 허용 규칙도 없다. 그래서 사용자 설정을 그대로 쓰는 Claude Code 하위 에이전트(skills 결정 2)는 `hc send`를 실행할 때마다 승인을 묻고 `blocked`가 된다. 스킬은 이때 사용자에게 알린다(skills R7). spec이 승인될 때 적어 둔 결과이고, 실제 세션 (2)에서 얼마나 자주 막히는지 기록한다.
+- **`InitOptions.orchestrationSourceDir`가 선택 값이다.** 주지 않으면 orchestration을 설치하지 않는다. lint와 docs를 다루는 기존 테스트 37곳이 `init()`을 직접 부르는데, 그곳을 고치지 않으려는 것이다. 실제로 빠뜨리지 않는지는 필수 값인 `RunOptions.orchestrationSourceDir`와 bin 테스트로 막는다. 버린 안: 스킬 목록을 받는 일반화(`skills: { sourceDir, dests }[]`). 기존 호출을 모두 고쳐야 하고, 이번 범위에 비해 크다.
+- **`PATH`의 빈 항목은 건너뛴다.** POSIX 셸은 빈 항목을 현재 폴더로 읽는다. 그런 설정으로 현재 폴더의 `hc`에 기대는 경우는 드물다고 보았다. 대신 결과가 대상 폴더에 따라 달라지지 않는다.
+- **스킬의 hc 명령이 hc 버전에 묶인다.** 0.1.22에서 확인한 명령만 적고, 나머지는 `hc --skill`을 가리킨다(skills 결정 5). hc가 바뀌어 명령이 맞지 않으면 Maintain에서 고친다.
+- **자동 테스트는 스킬 절차가 실제로 지켜지는지 보지 못한다.** skills R2~R10은 코드 검토와 실제 세션(R11)으로만 확인한다.
+
+## 되돌리는 방법
+- 이 저장소: `git revert -m 1 <머지 커밋>`. 전역 링크라서 되돌린 내용이 `harness`에 바로 반영된다.
+- 이미 `harness init`을 다시 실행한 대상 프로젝트에서는 `rm -r .claude/skills/orchestration`. harness는 대상의 파일을 지우지 않는다(`docs/specs/cli.md` 범위 밖).
+- 실제 세션이 남긴 신뢰 기록: 사용자가 원하면 `~/.codex/config.toml`의 `[projects."<폴더>"]` 두 줄과 `~/.claude.json`의 `projects` 항목을 지운다.
+- 되돌릴 수 없는 변경은 없다.
+
+## 성공 기준
+- `pnpm test`가 통과하고, `src/` 줄 커버리지가 90% 이상이다. cli R27~R30, skills R1을 자동 테스트로 확인한다.
+- skills R2~R10: Deploy 검토 때 `SKILL.md`를 spec의 요구사항과 한 줄씩 맞춰 본다.
+- skills R11: 우려 1의 세 세션을 돌린다. 각 세션의 부모 화면 기록(`hc read`)과 끝난 뒤의 `hc ls --all`을 이 파일의 "증거" 절에 남긴다. 확인할 것:
+  - (1) Codex 두 개를 띄웠다.
+  - (2) Claude Code 두 개를 띄웠다.
+  - (3) Agent 도구로 맡겼다.
+  - 세 세션 모두 띄운 뒤에 알렸다. sleep을 쓰지 않았다. 보고를 받은 뒤 부모가 직접 확인했다. 끝난 뒤 남은 터미널이 없다.
+- 구현한 맥락을 모르는 하위 에이전트 점검: 바꾼 흐름(빈 폴더 `harness init`, 다시 실행)과 이웃한 흐름(`--lint`, hc가 없는 `PATH`)을 실행해 보고만 하게 한다.
+- 배포 뒤: 사용자가 실제 프로젝트에서 `harness init`을 다시 실행해 `.claude/skills/orchestration/`이 생기는지 보고, 실제 작업에서 나눠 맡길 때 스킬이 쓰이는지 `STATUS.md`에 적는다.
+
+## 증거
+Test 단계에서 채운다.
