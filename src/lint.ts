@@ -76,3 +76,34 @@ export function preCommitTarget(realTargetDir: string): PreCommitTarget {
   }
   return { file: path.resolve(realTargetDir, hookPath) };
 }
+
+const LOCKFILES: [string, string][] = [
+  ['pnpm-lock.yaml', 'pnpm'],
+  ['yarn.lock', 'yarn'],
+  ['bun.lock', 'bun'],
+  ['bun.lockb', 'bun'],
+];
+
+function readPackageJson(realTargetDir: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(path.join(realTargetDir, 'package.json'), 'utf8'));
+    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function packageManagerOf(realTargetDir: string, field: unknown): string {
+  const named = typeof field === 'string' ? field.split('@')[0] : '';
+  if (named) return named;
+  const lockfile = LOCKFILES.find(([file]) => fs.existsSync(path.join(realTargetDir, file)));
+  return lockfile ? lockfile[1] : 'npm';
+}
+
+export function detectLintCommand(realTargetDir: string): string | null {
+  const pkg = readPackageJson(realTargetDir);
+  const scripts = pkg?.scripts;
+  if (typeof scripts !== 'object' || scripts === null) return null;
+  if (typeof (scripts as Record<string, unknown>).lint !== 'string') return null;
+  return `${packageManagerOf(realTargetDir, pkg?.packageManager)} run lint`;
+}

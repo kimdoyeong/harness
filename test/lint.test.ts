@@ -7,6 +7,7 @@ import { init, type InitResult } from '../src/init.ts';
 import {
   CLAUDE_SETTINGS,
   CODEX_HOOKS,
+  detectLintCommand,
   LINT_SCRIPT_TEMPLATE,
   lintScript,
   PRE_COMMIT,
@@ -214,5 +215,54 @@ test('lint를 주지 않으면 lint hook 파일을 만들지 않는다', (t) => 
   assert.equal(results.length, 8);
   for (const file of ['scripts', '.claude/settings.json', '.codex', '.git/hooks/pre-commit']) {
     assert.equal(fs.existsSync(path.join(target, file)), false, file);
+  }
+});
+
+function projectWith(t: TestContext, files: Record<string, string>): string {
+  const dir = tmpDir(t, 'project');
+  for (const [file, content] of Object.entries(files)) fs.writeFileSync(path.join(dir, file), content);
+  return dir;
+}
+
+const withLint = (extra: Record<string, unknown> = {}) => JSON.stringify({ ...extra, scripts: { lint: 'eslint .' } });
+
+test('R21: packageManager 필드의 이름을 쓴다', (t) => {
+  assert.equal(
+    detectLintCommand(projectWith(t, { 'package.json': withLint({ packageManager: 'pnpm@12.21.0' }) })),
+    'pnpm run lint',
+  );
+  assert.equal(
+    detectLintCommand(projectWith(t, { 'package.json': withLint({ packageManager: 'yarn@4.1.0' }), 'pnpm-lock.yaml': '' })),
+    'yarn run lint',
+  );
+});
+
+test('R21: packageManager가 없으면 잠금 파일로 정하고, 그것도 없으면 npm이다', (t) => {
+  for (const [lockfile, pm] of [
+    ['pnpm-lock.yaml', 'pnpm'],
+    ['yarn.lock', 'yarn'],
+    ['bun.lock', 'bun'],
+    ['bun.lockb', 'bun'],
+  ]) {
+    assert.equal(detectLintCommand(projectWith(t, { 'package.json': withLint(), [lockfile]: '' })), `${pm} run lint`);
+  }
+  assert.equal(detectLintCommand(projectWith(t, { 'package.json': withLint() })), 'npm run lint');
+  assert.equal(
+    detectLintCommand(projectWith(t, { 'package.json': withLint({ packageManager: '' }), 'yarn.lock': '' })),
+    'yarn run lint',
+  );
+});
+
+test('R21: package.json이 없거나 깨졌거나 scripts.lint가 없으면 기본값이 없다', (t) => {
+  for (const files of [
+    {} as Record<string, string>,
+    { 'package.json': '{ not json' },
+    { 'package.json': 'null' },
+    { 'package.json': '{}' },
+    { 'package.json': '{"scripts": null}' },
+    { 'package.json': '{"scripts": {"test": "node --test"}}' },
+    { 'package.json': '{"scripts": {"lint": 1}}' },
+  ]) {
+    assert.equal(detectLintCommand(projectWith(t, files)), null, JSON.stringify(files));
   }
 });

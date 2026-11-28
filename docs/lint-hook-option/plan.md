@@ -71,7 +71,7 @@ Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/cli.md` (a
   3. 아니면 `--lint`가 있으면 `detectLintCommand`다. `null`이면 spec 문구를 stderr에 쓰고 1로 끝낸다. 이때 파일은 아무것도 쓰지 않는다.
   4. 아니면 `stdin.isTTY && stdout.isTTY`일 때 묻는다(R13, R14).
   5. 그 밖에는 lint 없이 진행하고, 끝에 R16 안내를 쓴다.
-- 질문: `readline.createInterface({ input: stdin, terminal: false })`의 비동기 반복자로 한 줄씩 읽는다. 질문 문구는 `stdout.write`로 쓴다. 반복자를 쓰는 이유: 가짜 입력에 두 줄을 한꺼번에 넣어도 줄을 잃지 않는다. 입력이 끝나면(Ctrl-D) 빈 답으로 본다. 다 읽으면 `close()`해서 프로세스가 stdin 때문에 끝나지 않는 일을 막는다.
+- 질문: `readline.createInterface({ input: stdin, terminal: false })`의 비동기 반복자로 한 줄씩 읽는다. 질문 문구는 `stdout.write`로 쓴다. 반복자를 쓰는 이유: 가짜 입력에 두 줄을 한꺼번에 넣어도 줄을 잃지 않는다. 입력이 끝나면(Ctrl-D) 빈 답으로 보고 줄을 하나 바꾼다. (구현 중 더함: 실제 터미널에서 Ctrl-D를 누르면 다음 출력이 `^D` 바로 뒤에 붙었다.) 다 읽으면 `close()`해서 프로세스가 stdin 때문에 끝나지 않는 일을 막는다.
 - 출력 끝부분: 빈 줄 하나를 두고 다음 줄들을 차례로 쓴다. `AGENTS.md`를 만들었으면 "다음: …"이다. lint hook 파일을 하나라도 만들었으면 신뢰 안내다(R23). R16, R14(우려 2), R26(우려 4)의 안내 중 해당하는 것을 쓴다.
 - 테스트(`test/cli.test.ts`):
   - 가짜 stdin은 `PassThrough`에 `isTTY = true`를 붙이고 답을 미리 써 둔다. stdout은 `capture()`에 `isTTY: true`를 붙인다.
@@ -136,3 +136,13 @@ Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/cli.md` (a
   - R25 커밋 실패 출력.
   - R24 Claude Code 세션 기록 요약과 Codex 결과.
 - 배포 뒤 intent의 성공 기준 확인: 이 저장소에서 실제 작업하는 동안 lint 오류가 있는 커밋이 막히는지, Claude Code 세션이 lint 실패로 이어지는지를 `docs/STATUS.md`에 남긴다.
+
+## 증거
+
+### 실제 터미널 확인 (2026-11-29, 3단계)
+Python `pty`로 자식 프로세스에 진짜 터미널을 주고, 질문이 나올 때마다 답을 보냈다. 스크립트는 세션 임시 폴더에 두었고 저장소에는 넣지 않았다. macOS의 `script`는 stdin 파이프가 닫히자마자 `^D`를 먼저 보내서 쓸 수 없었다.
+
+- `y`, Enter(`packageManager: pnpm@12.21.0`, `scripts.lint`가 있는 git 저장소): spec의 "lint hook: 터미널에서 묻는 경우" 예시와 같은 출력이 나오고 0으로 끝났다. 네 파일이 생겼다.
+- 첫 질문에서 Ctrl-D: 줄을 바꾼 뒤 lint 없이 진행하고 0으로 끝났다.
+- 첫 질문에서 Ctrl-C: SIGINT로 끝났고 파일을 하나도 쓰지 않았다.
+- `y` 뒤 명령 질문에서 Ctrl-D(기본값 없음): `lint 명령을 입력하지 않아 lint hook을 만들지 않았습니다.`가 나오고 0으로 끝났다.

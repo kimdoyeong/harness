@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { run } from '../src/cli.ts';
-import { capture, fakeInput, fakeSource, repoRoot, tmpDir } from './helpers.ts';
+import { lintScript } from '../src/lint.ts';
+import { capture, fakeInput, fakeSource, gitRepo, isolateGit, repoRoot, tmpDir } from './helpers.ts';
+
+isolateGit();
 
 const bin = path.join(repoRoot, 'bin/harness.ts');
 
@@ -77,28 +80,53 @@ test('bin: --help는 0, 모르는 명령은 1', async () => {
   assert.equal(unknown.stderr, `알 수 없는 명령: foo\n${USAGE}\n`);
 });
 
-async function runInit(target: string, source: string) {
-  const stdout = capture();
+interface InitRun {
+  argv?: string[];
+  input?: string;
+  tty?: boolean;
+}
+
+async function runInit(target: string, source: string, { argv = ['init'], input = '', tty = false }: InitRun = {}) {
+  const stdout = capture(tty);
   const stderr = capture();
-  const code = await run({
-    argv: ['init'],
-    cwd: target,
-    skillSourceDir: source,
-    stdin: fakeInput('', false),
-    stdout,
-    stderr,
-  });
+  const code = await run({ argv, cwd: target, skillSourceDir: source, stdin: fakeInput(input, tty), stdout, stderr });
   return { code, stdout: stdout.text(), stderr: stderr.text() };
+}
+
+const ASK = 'lint를 hook으로 강제할까요? 커밋할 때와 에이전트가 작업을 끝낼 때 lint를 돌리고, 실패하면 막습니다. [y/N] ';
+const NOT_ASKED =
+  'lint hook을 만들지 않았습니다. 묻지 않고 만들려면 harness init --lint 나 harness init --lint-command "<명령>" 을 실행하세요.';
+const TRUST =
+  'lint hook: Claude Code는 이 폴더의 작업 공간 신뢰를 수락해야, Codex는 이 프로젝트를 신뢰하고 /hooks에서 hook을 신뢰해야 돕니다.';
+const NEXT = '다음: AGENTS.md의 <TODO>에 실제 명령을 적고, Claude Code에서 /ai-sdlc, Codex에서 $ai-sdlc 를 실행하세요.';
+const CREATED = `  created    .claude/skills/ai-sdlc/SKILL.md
+  created    .claude/skills/ai-sdlc/templates.md
+  created    .agents/skills/ai-sdlc/SKILL.md
+  created    .agents/skills/ai-sdlc/templates.md
+  created    docs/STATUS.md
+  created    docs/specs/.gitkeep
+  created    docs/archive/.gitkeep
+  created    AGENTS.md
+`;
+const LINT_FILES = ['scripts/lint.sh', '.claude/settings.json', '.codex/hooks.json', '.git/hooks/pre-commit'];
+
+function lintFilesIn(target: string): string[] {
+  return LINT_FILES.filter((file) => fs.existsSync(path.join(target, file)));
+}
+
+function withLintScript(target: string, packageManager?: string): void {
+  const pkg = { ...(packageManager ? { packageManager } : {}), scripts: { lint: 'eslint .' } };
+  fs.writeFileSync(path.join(target, 'package.json'), `${JSON.stringify(pkg)}\n`);
 }
 
 test('R5: 첫 실행과 두 번째 실행의 출력이 spec의 예시와 같다', async (t) => {
   const source = fakeSource(t);
   const target = tmpDir(t, 'target');
 
-  assert.deepEqual(await runInit(target, source), {
+  assert.deepEqual(await runInit(target, source, { input: '\n', tty: true }), {
     code: 0,
     stderr: '',
-    stdout: `harness init: ${target}
+    stdout: `${ASK}harness init: ${target}
 
   created    .claude/skills/ai-sdlc/SKILL.md
   created    .claude/skills/ai-sdlc/templates.md
@@ -115,10 +143,10 @@ test('R5: 첫 실행과 두 번째 실행의 출력이 spec의 예시와 같다'
 
   fs.writeFileSync(path.join(source, 'SKILL.md'), '# skill v2\n');
 
-  assert.deepEqual(await runInit(target, source), {
+  assert.deepEqual(await runInit(target, source, { input: '\n', tty: true }), {
     code: 0,
     stderr: '',
-    stdout: `harness init: ${target}
+    stdout: `${ASK}harness init: ${target}
 
   updated    .claude/skills/ai-sdlc/SKILL.md
   unchanged  .claude/skills/ai-sdlc/templates.md
@@ -179,6 +207,8 @@ test('bin: 임시 폴더에서 init을 실행하면 실제 스킬이 설치된�
   const result = spawnSync(process.execPath, [bin, 'init'], { cwd: target, encoding: 'utf8' });
 
   assert.equal(result.status, 0);
+  assert.ok(result.stdout.endsWith(`${NOT_ASKED}\n`), result.stdout);
+  assert.deepEqual(lintFilesIn(target), []);
   assert.deepEqual(
     fs.readFileSync(path.join(target, '.claude/skills/ai-sdlc/SKILL.md')),
     fs.readFileSync(path.join(repoRoot, '.claude/skills/ai-sdlc/SKILL.md')),
@@ -251,4 +281,218 @@ test('init 없이 lint 옵션만 주면 1로 끝난다', async () => {
     stdout: '',
     stderr: `알 수 없는 명령: --lint\n${USAGE}\n`,
   });
+});
+
+test('R13, R23: 터미널에서 y와 빈 답이면 기본 명령으로 lint hook을 만들고 안내한다', async (t) => {
+  const target = gitRepo(t, 'repo');
+  withLintScript(target, 'pnpm@12.21.0');
+
+  assert.deepEqual(await runInit(target, fakeSource(t), { input: 'y\n\n', tty: true }), {
+    code: 0,
+    stderr: '',
+    stdout: `${ASK}lint 명령 [pnpm run lint]: harness init: ${target}
+
+${CREATED}  created    scripts/lint.sh
+  created    .git/hooks/pre-commit
+  created    .claude/settings.json
+  created    .codex/hooks.json
+
+${NEXT}
+${TRUST}
+`,
+  });
+  assert.equal(fs.readFileSync(path.join(target, 'scripts/lint.sh'), 'utf8'), lintScript('pnpm run lint'));
+});
+
+test('R13: Y와 yes도 강제로 받는다', async (t) => {
+  for (const answer of ['Y', 'yes', ' YES ']) {
+    const target = tmpDir(t, 'target');
+    const result = await runInit(target, fakeSource(t), { input: `${answer}\nmake lint\n`, tty: true });
+    assert.equal(result.code, 0, answer);
+    assert.equal(fs.readFileSync(path.join(target, 'scripts/lint.sh'), 'utf8'), lintScript('make lint'), answer);
+  }
+});
+
+test('R13: n, 빈 답, 입력 끝이면 lint hook을 만들지 않고 안내도 없다', async (t) => {
+  for (const input of ['n\n', 'no\n', '\n', '']) {
+    const target = tmpDir(t, 'target');
+    withLintScript(target);
+    const ended = input === '' ? '\n' : '';
+    assert.deepEqual(await runInit(target, fakeSource(t), { input, tty: true }), {
+      code: 0,
+      stderr: '',
+      stdout: `${ASK}${ended}harness init: ${target}\n\n${CREATED}\n${NEXT}\n`,
+    });
+    assert.deepEqual(lintFilesIn(target), [], JSON.stringify(input));
+  }
+});
+
+test('R13: stdin이나 stdout 하나라도 터미널이 아니면 묻지 않는다', async (t) => {
+  const target = tmpDir(t, 'target');
+  const stdout = capture(false);
+  const code = await run({
+    argv: ['init'],
+    cwd: target,
+    skillSourceDir: fakeSource(t),
+    stdin: fakeInput('y\n\n', true),
+    stdout,
+    stderr: capture(),
+  });
+
+  assert.equal(code, 0);
+  assert.ok(!stdout.text().includes(ASK));
+  assert.deepEqual(lintFilesIn(target), []);
+});
+
+test('R14: 기본값이 없으면 직접 입력한 명령을 쓰고, 빈 답이면 만들지 않는다고 알린다', async (t) => {
+  const typed = tmpDir(t, 'target');
+  const result = await runInit(typed, fakeSource(t), { input: 'y\nmake lint\n', tty: true });
+  assert.ok(result.stdout.startsWith(`${ASK}lint 명령: harness init:`), result.stdout);
+  assert.equal(fs.readFileSync(path.join(typed, 'scripts/lint.sh'), 'utf8'), lintScript('make lint'));
+
+  const empty = tmpDir(t, 'target');
+  assert.deepEqual(await runInit(empty, fakeSource(t), { input: 'y\n\n', tty: true }), {
+    code: 0,
+    stderr: '',
+    stdout: `${ASK}lint 명령: harness init: ${empty}
+
+${CREATED}
+${NEXT}
+lint 명령을 입력하지 않아 lint hook을 만들지 않았습니다.
+`,
+  });
+  assert.deepEqual(lintFilesIn(empty), []);
+});
+
+test('R14: 기본값이 있어도 직접 입력한 명령이 이긴다', async (t) => {
+  const target = tmpDir(t, 'target');
+  withLintScript(target);
+
+  await runInit(target, fakeSource(t), { input: 'y\nmake lint\n', tty: true });
+
+  assert.equal(fs.readFileSync(path.join(target, 'scripts/lint.sh'), 'utf8'), lintScript('make lint'));
+});
+
+test('R15: --lint는 터미널에서도 묻지 않고 기본 명령으로 만든다', async (t) => {
+  const target = tmpDir(t, 'target');
+  withLintScript(target);
+
+  const result = await runInit(target, fakeSource(t), { argv: ['init', '--lint'], input: 'n\n', tty: true });
+
+  assert.equal(result.code, 0);
+  assert.ok(result.stdout.startsWith(`harness init: ${target}\n`), result.stdout);
+  assert.ok(result.stdout.endsWith(`${NEXT}\n${TRUST}\n`), result.stdout);
+  assert.equal(fs.readFileSync(path.join(target, 'scripts/lint.sh'), 'utf8'), lintScript('npm run lint'));
+});
+
+test('R15: --lint인데 기본값이 없으면 아무것도 쓰지 않고 1로 끝난다', async (t) => {
+  const target = tmpDir(t, 'target');
+
+  assert.deepEqual(await runInit(target, fakeSource(t), { argv: ['init', '--lint'] }), {
+    code: 1,
+    stdout: '',
+    stderr:
+      'harness init: 대상의 package.json에서 lint 스크립트를 찾지 못했습니다. harness init --lint-command "<명령>" 으로 명령을 주세요.\n',
+  });
+  assert.deepEqual(fs.readdirSync(target), []);
+});
+
+test('R15: --lint-command는 그 명령을 쓰고, --lint와 함께 줘도 이긴다', async (t) => {
+  for (const argv of [
+    ['init', '--lint-command', 'true'],
+    ['init', '--lint', '--lint-command', 'true'],
+  ]) {
+    const target = tmpDir(t, 'target');
+    withLintScript(target);
+    const result = await runInit(target, fakeSource(t), { argv });
+    assert.equal(result.code, 0, argv.join(' '));
+    assert.equal(fs.readFileSync(path.join(target, 'scripts/lint.sh'), 'utf8'), lintScript('true'));
+  }
+});
+
+test('R15, R20: scripts/lint.sh가 있으면 기본값이 없어도 --lint가 0으로 끝나고 빠진 hook만 만든다', async (t) => {
+  const target = tmpDir(t, 'target');
+  fs.mkdirSync(path.join(target, 'scripts'));
+  fs.writeFileSync(path.join(target, 'scripts/lint.sh'), 'mine\n');
+
+  const result = await runInit(target, fakeSource(t), { argv: ['init', '--lint-command', 'other'] });
+
+  assert.equal(result.code, 0);
+  assert.ok(result.stdout.includes('  skipped    scripts/lint.sh (이미 있음)\n'), result.stdout);
+  assert.equal(fs.readFileSync(path.join(target, 'scripts/lint.sh'), 'utf8'), 'mine\n');
+  assert.deepEqual(lintFilesIn(target), ['scripts/lint.sh', '.claude/settings.json', '.codex/hooks.json']);
+
+  const again = await runInit(target, fakeSource(t), { argv: ['init', '--lint'] });
+  assert.equal(again.code, 0);
+});
+
+test('R20: scripts/lint.sh가 있으면 터미널이 아니어도 묻지 않고 빠진 hook을 만든다', async (t) => {
+  const target = gitRepo(t, 'repo');
+  const source = fakeSource(t);
+  await runInit(target, source, { argv: ['init', '--lint-command', 'true'] });
+  fs.rmSync(path.join(target, '.git/hooks/pre-commit'));
+
+  const result = await runInit(target, source, { input: 'n\n', tty: true });
+
+  assert.ok(!result.stdout.includes(ASK));
+  assert.ok(result.stdout.includes('  created    .git/hooks/pre-commit\n'), result.stdout);
+  assert.ok(result.stdout.endsWith(`${TRUST}\n`), result.stdout);
+});
+
+test('R16: 터미널이 아니고 옵션도 없으면 만들지 않고 --lint를 알린다', async (t) => {
+  const target = tmpDir(t, 'target');
+  withLintScript(target);
+
+  assert.deepEqual(await runInit(target, fakeSource(t), { input: 'y\n' }), {
+    code: 0,
+    stderr: '',
+    stdout: `harness init: ${target}\n\n${CREATED}\n${NEXT}\n${NOT_ASKED}\n`,
+  });
+  assert.deepEqual(lintFilesIn(target), []);
+});
+
+test('R23: hook 파일을 하나도 만들지 않았으면 신뢰 안내가 없다', async (t) => {
+  const target = tmpDir(t, 'target');
+  const source = fakeSource(t);
+  await runInit(target, source, { argv: ['init', '--lint-command', 'true'] });
+
+  const result = await runInit(target, source, { argv: ['init', '--lint'] });
+
+  assert.ok(!result.stdout.includes(TRUST), result.stdout);
+});
+
+test('R26: git 저장소의 하위 폴더면 묻지 않고 lint hook을 만들지 않는다', async (t) => {
+  for (const options of [
+    { input: 'y\n\n', tty: true },
+    { argv: ['init', '--lint'] },
+    { argv: ['init', '--lint-command', 'true'] },
+  ]) {
+    const repo = gitRepo(t, 'repo');
+    const sub = path.join(repo, 'packages/web');
+    fs.mkdirSync(sub, { recursive: true });
+    withLintScript(sub);
+
+    assert.deepEqual(await runInit(sub, fakeSource(t), options), {
+      code: 0,
+      stderr: '',
+      stdout: `harness init: ${sub}
+
+${CREATED}
+${NEXT}
+lint hook을 만들지 않았습니다. 대상이 git 저장소의 최상위 폴더가 아닙니다(${repo}).
+`,
+    });
+    assert.deepEqual(lintFilesIn(sub), []);
+    assert.deepEqual(lintFilesIn(repo), []);
+  }
+});
+
+test('R14: lint 명령 질문에서 입력이 끝나면 줄을 바꾸고 만들지 않는다고 알린다', async (t) => {
+  const target = tmpDir(t, 'target');
+
+  const result = await runInit(target, fakeSource(t), { input: 'y\n', tty: true });
+
+  assert.ok(result.stdout.startsWith(`${ASK}lint 명령: \nharness init:`), result.stdout);
+  assert.ok(result.stdout.endsWith('lint 명령을 입력하지 않아 lint hook을 만들지 않았습니다.\n'), result.stdout);
+  assert.deepEqual(lintFilesIn(target), []);
 });

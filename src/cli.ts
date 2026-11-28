@@ -1,6 +1,9 @@
+import fs from 'node:fs';
 import path from 'node:path';
+import readline from 'node:readline';
 import { parseArgs } from 'node:util';
-import { init, WriteError, type InitResult } from './init.ts';
+import { init, WriteError, type InitResult, type LintOptions } from './init.ts';
+import { detectLintCommand, gitPlace, LINT_SCRIPT_FILE } from './lint.ts';
 
 export interface Output {
   write(chunk: string): unknown;
@@ -34,15 +37,98 @@ const HELP = `${USAGE_LINE}
 const NEXT_STEP =
   '다음: AGENTS.md의 <TODO>에 실제 명령을 적고, Claude Code에서 /ai-sdlc, Codex에서 $ai-sdlc 를 실행하세요.';
 
-function report(targetDir: string, results: InitResult[]): string {
+const ASK_ENFORCE =
+  'lint를 hook으로 강제할까요? 커밋할 때와 에이전트가 작업을 끝낼 때 lint를 돌리고, 실패하면 막습니다. [y/N] ';
+
+const TRUST_NOTE =
+  'lint hook: Claude Code는 이 폴더의 작업 공간 신뢰를 수락해야, Codex는 이 프로젝트를 신뢰하고 /hooks에서 hook을 신뢰해야 돕니다.';
+
+const NOT_ASKED_NOTE =
+  'lint hook을 만들지 않았습니다. 묻지 않고 만들려면 harness init --lint 나 harness init --lint-command "<명령>" 을 실행하세요.';
+
+const NO_COMMAND_NOTE = 'lint 명령을 입력하지 않아 lint hook을 만들지 않았습니다.';
+
+const NO_DEFAULT_ERROR =
+  'harness init: 대상의 package.json에서 lint 스크립트를 찾지 못했습니다. harness init --lint-command "<명령>" 으로 명령을 주세요.';
+
+const LINT_HOOK_COUNT = 4;
+
+function notTopLevelNote(topLevel: string): string {
+  return `lint hook을 만들지 않았습니다. 대상이 git 저장소의 최상위 폴더가 아닙니다(${topLevel}).`;
+}
+
+function askCommand(defaultCommand: string | null): string {
+  return defaultCommand ? `lint 명령 [${defaultCommand}]: ` : 'lint 명령: ';
+}
+
+function report(targetDir: string, results: InitResult[], notes: string[] = []): string {
   const lines = [`harness init: ${targetDir}`, ''];
   for (const { path: file, status, note } of results) {
     lines.push(`  ${status.padEnd(11)}${file}${note ? ` (${note})` : ''}`);
   }
+  const footer = [...notes];
   if (results.some((r) => r.path === 'AGENTS.md' && r.status === 'created')) {
-    lines.push('', NEXT_STEP);
+    footer.unshift(NEXT_STEP);
   }
+  if (footer.length > 0) lines.push('', ...footer);
   return `${lines.join('\n')}\n`;
+}
+
+interface LintValues {
+  lint?: boolean;
+  'lint-command'?: string;
+}
+
+type LintDecision = { lint?: LintOptions; note?: string } | { error: string };
+
+async function ask(
+  realTargetDir: string,
+  stdin: Input,
+  stdout: Output,
+): Promise<{ lint?: LintOptions; note?: string }> {
+  const rl = readline.createInterface({ input: stdin, terminal: false });
+  const lines = rl[Symbol.asyncIterator]();
+  const answer = async (question: string) => {
+    stdout.write(question);
+    const line = await lines.next();
+    if (!line.done) return String(line.value).trim();
+    stdout.write('\n');
+    return '';
+  };
+  try {
+    const enforce = (await answer(ASK_ENFORCE)).toLowerCase();
+    if (enforce !== 'y' && enforce !== 'yes') return {};
+    const defaultCommand = detectLintCommand(realTargetDir);
+    const command = (await answer(askCommand(defaultCommand))) || defaultCommand;
+    return command ? { lint: { command } } : { note: NO_COMMAND_NOTE };
+  } finally {
+    rl.close();
+  }
+}
+
+async function decideLint(
+  realTargetDir: string,
+  values: LintValues,
+  stdin: Input,
+  stdout: Output,
+): Promise<LintDecision> {
+  const command = values['lint-command'];
+  const flagged = values.lint === true || command !== undefined;
+  const hasScript = fs.lstatSync(path.join(realTargetDir, LINT_SCRIPT_FILE), { throwIfNoEntry: false }) !== undefined;
+  const interactive = stdin.isTTY === true && stdout.isTTY === true;
+
+  if (!flagged && !hasScript && !interactive) return { note: NOT_ASKED_NOTE };
+
+  const place = gitPlace(realTargetDir);
+  if (place.repo && !place.isTopLevel) return { note: notTopLevelNote(place.topLevel) };
+
+  if (hasScript) return { lint: { command: null } };
+  if (command !== undefined) return { lint: { command } };
+  if (values.lint) {
+    const detected = detectLintCommand(realTargetDir);
+    return detected ? { lint: { command: detected } } : { error: NO_DEFAULT_ERROR };
+  }
+  return ask(realTargetDir, stdin, stdout);
 }
 
 function parse(argv: string[]) {
@@ -66,7 +152,7 @@ function isValidCommand(command: string | undefined): boolean {
   return command === undefined || (command.trim() !== '' && !/[\r\n]/.test(command));
 }
 
-export async function run({ argv, cwd, skillSourceDir, stdout, stderr }: RunOptions): Promise<number> {
+export async function run({ argv, cwd, skillSourceDir, stdin, stdout, stderr }: RunOptions): Promise<number> {
   const parsed = parse(argv);
 
   if (parsed && (parsed.values.help || argv.length === 0)) {
@@ -82,7 +168,15 @@ export async function run({ argv, cwd, skillSourceDir, stdout, stderr }: RunOpti
   ) {
     const targetDir = path.resolve(cwd);
     try {
-      stdout.write(report(targetDir, init({ targetDir, skillSourceDir })));
+      const decision = await decideLint(fs.realpathSync(targetDir), parsed.values, stdin, stdout);
+      if ('error' in decision) {
+        stderr.write(`${decision.error}\n`);
+        return 1;
+      }
+      const results = init({ targetDir, skillSourceDir, lint: decision.lint });
+      const createdHook = decision.lint && results.slice(-LINT_HOOK_COUNT).some((r) => r.status === 'created');
+      const notes = [...(createdHook ? [TRUST_NOTE] : []), ...(decision.note ? [decision.note] : [])];
+      stdout.write(report(targetDir, results, notes));
       return 0;
     } catch (error) {
       if (error instanceof WriteError) {
