@@ -3,8 +3,10 @@ import path from 'node:path';
 import {
   CLAUDE_SETTINGS,
   CLAUDE_SETTINGS_FILE,
+  CLAUDE_SETTINGS_HINT,
   CODEX_HOOKS,
   CODEX_HOOKS_FILE,
+  HINT_COMMAND_JSON,
   LINT_SCRIPT_FILE,
   lintScript,
   PRE_COMMIT,
@@ -26,6 +28,7 @@ export interface InitResult {
   path: string;
   status: Status;
   note?: string;
+  hintMissing?: boolean;
 }
 
 export interface LintOptions {
@@ -244,6 +247,30 @@ function createPreCommit({ realTargetDir, results }: Step): void {
   results.push({ path: shown, status: 'created' });
 }
 
+function syncClaudeSettings({ realTargetDir, results, withLint }: Step & { withLint: boolean }): void {
+  const rel = CLAUDE_SETTINGS_FILE;
+  const file = path.join(realTargetDir, rel);
+  const wanted = withLint ? CLAUDE_SETTINGS : CLAUDE_SETTINGS_HINT;
+  const stat = onTarget(rel, () => fs.lstatSync(file, { throwIfNoEntry: false }));
+  if (stat === undefined) {
+    write(realTargetDir, rel, wanted);
+    results.push({ path: rel, status: 'created' });
+    return;
+  }
+  const current = stat.isFile() ? onTarget(rel, () => fs.readFileSync(file)) : null;
+  if (current?.equals(Buffer.from(CLAUDE_SETTINGS)) || current?.equals(Buffer.from(wanted))) {
+    results.push({ path: rel, status: 'unchanged' });
+    return;
+  }
+  if (current?.equals(Buffer.from(CLAUDE_SETTINGS_HINT))) {
+    write(realTargetDir, rel, wanted);
+    results.push({ path: rel, status: 'updated' });
+    return;
+  }
+  const hintMissing = !(current?.toString('utf8').includes(HINT_COMMAND_JSON) ?? false);
+  results.push({ path: rel, status: 'skipped', note: EXISTS_NOTE, hintMissing });
+}
+
 function lintScriptData(command: string | null): () => string {
   return () => {
     if (command === null) throw new Error(`${LINT_SCRIPT_FILE}가 없는데 lint 명령도 없습니다`);
@@ -260,7 +287,7 @@ function createLintHooks({ realTargetDir, results, lint }: Step & { lint: LintOp
     executable: true,
   });
   createPreCommit({ realTargetDir, results });
-  createOnce({ realTargetDir, rel: CLAUDE_SETTINGS_FILE, data: () => CLAUDE_SETTINGS, results });
+  syncClaudeSettings({ realTargetDir, results, withLint: true });
   createOnce({ realTargetDir, rel: CODEX_HOOKS_FILE, data: () => CODEX_HOOKS, results });
 }
 
@@ -293,6 +320,7 @@ export function init({ targetDir, skillSourceDir, orchestrationSourceDir, lint }
     createDirOnce({ realTargetDir, rel: 'docs/archive', results });
     createOnce({ realTargetDir, rel: 'AGENTS.md', data: () => AGENTS_MD, results });
     if (lint) createLintHooks({ realTargetDir, results, lint });
+    else syncClaudeSettings({ realTargetDir, results, withLint: false });
   } catch (error) {
     if (error instanceof WriteError) error.results = results;
     throw error;

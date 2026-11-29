@@ -6,8 +6,12 @@ import { test, type TestContext } from 'node:test';
 import { init, type InitResult } from '../src/init.ts';
 import {
   CLAUDE_SETTINGS,
+  CLAUDE_SETTINGS_HINT,
   CODEX_HOOKS,
   detectLintCommand,
+  HINT_COMMAND,
+  HINT_COMMAND_JSON,
+  HINT_LINE,
   LINT_SCRIPT_TEMPLATE,
   lintScript,
   PRE_COMMIT,
@@ -19,7 +23,7 @@ delete process.env.HARNESS_SUBAGENT;
 
 const GUIDE = 'lint가 실패했습니다. 아래 오류를 고치세요.\n';
 const cannotRun = (code: number) =>
-  `lint 명령을 실행하지 못해 검사하지 못했습니다(종료 코드 ${code}). PATH에 명령이 있는지 확인하세요.\n`;
+  `lint 명령을 실행하지 못해 검사하지 못했습니다(종료 코드 ${code}). PATH에 명령이 있고 실행할 수 있는지 확인하세요.\n`;
 
 const lintResults = (results: InitResult[]) => results.slice(8);
 
@@ -110,7 +114,9 @@ test('R34: lint 명령을 실행할 수 없으면(126) 막지 않고 안내와 �
 test('R19: 만드는 파일의 내용은 spec에 적힌 그대로다', () => {
   assert.equal(LINT_SCRIPT_TEMPLATE, specBlockAfter('`scripts/lint.sh` (실행 권한 있음)'));
   assert.equal(PRE_COMMIT, specBlockAfter('git `pre-commit` (실행 권한 있음)'));
-  assert.equal(CLAUDE_SETTINGS, specBlockAfter('`.claude/settings.json`\n```json'));
+  assert.equal(CLAUDE_SETTINGS_HINT, specBlockAfter('`.claude/settings.json` (lint hook을 만들지 않는 실행)\n```json'));
+  assert.equal(CLAUDE_SETTINGS, specBlockAfter('`.claude/settings.json` (lint hook을 만드는 실행)\n```json'));
+  assert.equal(HINT_LINE, specBlockAfter('hook 줄(R36):').trimEnd());
   assert.equal(CODEX_HOOKS, specBlockAfter('`.codex/hooks.json`\n```json'));
 });
 
@@ -202,7 +208,7 @@ test('R19: 에이전트 hook 파일이 이미 있으면 내용과 수정 시각�
   const results = init({ targetDir: target, skillSourceDir: fakeSource(t), lint: { command: 'true' } });
 
   assert.deepEqual(lintResults(results).slice(2), [
-    { path: '.claude/settings.json', status: 'skipped', note: '이미 있음' },
+    { path: '.claude/settings.json', status: 'skipped', note: '이미 있음', hintMissing: true },
     { path: '.codex/hooks.json', status: 'skipped', note: '이미 있음' },
   ]);
   assert.equal(fs.readFileSync(path.join(target, '.claude/settings.json'), 'utf8'), '{}\n');
@@ -223,7 +229,7 @@ test('R20: scripts/lint.sh가 있으면 빠진 hook만 만들고 스크립트는
   assert.deepEqual(lintResults(results), [
     { path: 'scripts/lint.sh', status: 'skipped', note: '이미 있음' },
     { path: '.git/hooks/pre-commit', status: 'created' },
-    { path: '.claude/settings.json', status: 'skipped', note: '이미 있음' },
+    { path: '.claude/settings.json', status: 'unchanged' },
     { path: '.codex/hooks.json', status: 'skipped', note: '이미 있음' },
   ]);
   assert.equal(fs.readFileSync(path.join(target, 'scripts/lint.sh'), 'utf8'), '#!/bin/sh\nmy own\n');
@@ -254,15 +260,92 @@ test('R22: worktree가 대상이면 원래 저장소의 hook 폴더에만 쓰고
   assert.equal(fs.statSync(path.join(realWorktree, '.git')).isFile(), true);
 });
 
-test('lint를 주지 않으면 lint hook 파일을 만들지 않는다', (t) => {
+test('lint를 주지 않으면 lint hook 파일을 만들지 않고 .claude/settings.json은 orchestration hook만 든다', (t) => {
   const target = gitRepo(t, 'repo');
 
   const results = init({ targetDir: target, skillSourceDir: fakeSource(t) });
 
-  assert.equal(results.length, 8);
-  for (const file of ['scripts', '.claude/settings.json', '.codex', '.git/hooks/pre-commit']) {
+  assert.deepEqual(results.slice(8), [{ path: '.claude/settings.json', status: 'created' }]);
+  for (const file of ['scripts', '.codex', '.git/hooks/pre-commit']) {
     assert.equal(fs.existsSync(path.join(target, file)), false, file);
   }
+  assert.equal(readSettings(target), CLAUDE_SETTINGS_HINT);
+});
+
+const readSettings = (target: string) => fs.readFileSync(path.join(target, '.claude/settings.json'), 'utf8');
+
+const settingsResult = (results: InitResult[]) => results.find((r) => r.path === '.claude/settings.json');
+
+function withSettings(t: TestContext, content: string): string {
+  const target = tmpDir(t, 'plain');
+  fs.mkdirSync(path.join(target, '.claude'));
+  fs.writeFileSync(path.join(target, '.claude/settings.json'), content);
+  return target;
+}
+
+test('R35: harness가 만든 내용이면 다시 실행해도 unchanged이고, lint를 켜면 orchestration hook만 든 것을 두 hook으로 고친다', (t) => {
+  const source = fakeSource(t);
+  const cases: [string, boolean, InitResult['status'], string][] = [
+    [CLAUDE_SETTINGS_HINT, false, 'unchanged', CLAUDE_SETTINGS_HINT],
+    [CLAUDE_SETTINGS_HINT, true, 'updated', CLAUDE_SETTINGS],
+    [CLAUDE_SETTINGS, false, 'unchanged', CLAUDE_SETTINGS],
+    [CLAUDE_SETTINGS, true, 'unchanged', CLAUDE_SETTINGS],
+  ];
+  for (const [content, withLint, status, after] of cases) {
+    const target = withSettings(t, content);
+    const results = init({ targetDir: target, skillSourceDir: source, lint: withLint ? { command: 'true' } : undefined });
+    assert.deepEqual(settingsResult(results), { path: '.claude/settings.json', status }, `${withLint} ${status}`);
+    assert.equal(readSettings(target), after, `${withLint} ${status}`);
+  }
+});
+
+test('R35: harness가 만든 내용이 아니면 내용과 수정 시각이 그대로이고, hook 명령이 있는지 남긴다', (t) => {
+  const source = fakeSource(t);
+  const lintOnly = CLAUDE_SETTINGS.replace(/ {4}"UserPromptSubmit": \[[\s\S]*?\n {4}\],\n/, '');
+  assert.ok(!lintOnly.includes('UserPromptSubmit'));
+  const cases: [string, boolean][] = [
+    ['{}\n', true],
+    [lintOnly, true],
+    [`{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":${HINT_COMMAND_JSON}}]}]}}\n`, false],
+  ];
+  for (const [content, hintMissing] of cases) {
+    for (const lint of [undefined, { command: 'true' }]) {
+      const target = withSettings(t, content);
+      const file = path.join(target, '.claude/settings.json');
+      const before = fs.statSync(file).mtimeMs;
+      const results = init({ targetDir: target, skillSourceDir: source, lint });
+      assert.deepEqual(settingsResult(results), { path: '.claude/settings.json', status: 'skipped', note: '이미 있음', hintMissing });
+      assert.equal(readSettings(target), content);
+      assert.equal(fs.statSync(file).mtimeMs, before);
+    }
+  }
+});
+
+test('R35: .claude/settings.json이 링크면 따라가 고치지 않는다', (t) => {
+  const target = tmpDir(t, 'plain');
+  const outside = path.join(tmpDir(t, 'outside'), 'settings.json');
+  fs.writeFileSync(outside, CLAUDE_SETTINGS_HINT);
+  fs.mkdirSync(path.join(target, '.claude'));
+  fs.symlinkSync(outside, path.join(target, '.claude/settings.json'));
+
+  const results = init({ targetDir: target, skillSourceDir: fakeSource(t), lint: { command: 'true' } });
+
+  assert.deepEqual(settingsResult(results), { path: '.claude/settings.json', status: 'skipped', note: '이미 있음', hintMissing: true });
+  assert.equal(fs.readFileSync(outside, 'utf8'), CLAUDE_SETTINGS_HINT);
+});
+
+test('R36: orchestration hook 명령은 HARNESS_SUBAGENT가 비어 있지 않으면 아무것도 쓰지 않고, 아니면 hook 줄을 쓴다', () => {
+  for (const settings of [CLAUDE_SETTINGS_HINT, CLAUDE_SETTINGS]) {
+    const parsed = JSON.parse(settings) as { hooks: { UserPromptSubmit: { hooks: { command: string }[] }[] } };
+    assert.equal(parsed.hooks.UserPromptSubmit[0].hooks[0].command, HINT_COMMAND);
+  }
+  const runHook = (env: NodeJS.ProcessEnv) => {
+    const result = spawnSync('sh', ['-c', HINT_COMMAND], { encoding: 'utf8', env: { ...process.env, ...env } });
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  };
+  assert.deepEqual(runHook({ HARNESS_SUBAGENT: '1' }), { status: 0, stdout: '', stderr: '' });
+  assert.deepEqual(runHook({ HARNESS_SUBAGENT: '' }), { status: 0, stdout: `${HINT_LINE}\n`, stderr: '' });
+  assert.deepEqual(runHook({}), { status: 0, stdout: `${HINT_LINE}\n`, stderr: '' });
 });
 
 function projectWith(t: TestContext, files: Record<string, string>): string {

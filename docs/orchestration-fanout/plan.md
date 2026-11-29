@@ -85,6 +85,7 @@ Test에서 찾은 것(아래 "Test에서 찾은 것")에 사용자가 결정한 
    - `test/init.test.ts`: R35의 경우들(없음, 다시 실행, lint 없이 만든 뒤 lint, 두 hook에서 lint 없이, 예전 lint용, 사용자 내용, hook 명령이 든 사용자 내용).
    - `test/cli.test.ts`: 출력 예시(첫 실행, 다시 실행, R31, R26, lint 질문, 안내 줄 순서).
    - `test/skills.test.ts`: hook 줄의 작은 일 기준이 orchestration의 `description`에 있다(R36).
+- Build에서 고친 것: cli R23에 "`.claude/settings.json`은 R35로 고친 것도"를 더했다. lint 없이 만든 파일에 나중에 lint를 켜면 다른 lint hook 파일은 이미 있어도 Stop hook이 새로 생기므로, 신뢰 안내가 필요하다.
 9. **Test:**
    - R37: 세션 3의 연습용 저장소를 새 harness로 다시 만들고, 세션 3의 요청을 새 Claude Code 세션으로 다섯 번 보낸다. 세션마다 스킬을 읽었는지만 보고 끊는다. 하위 에이전트는 띄우게 두지 않는다. 비용: Claude Code 세션 다섯, 세션마다 몇 턴. 돌리기 전에 다시 알린다.
    - 구현 맥락을 모르는 Codex 하나에게 빈 폴더의 `harness init`과 `--lint` 다시 실행, 이미 있는 `.claude/settings.json`의 흐름을 실행해 보고하게 한다.

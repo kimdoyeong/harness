@@ -396,6 +396,7 @@ test('R2, R3: 빈 대상에 docs 뼈대와 AGENTS.md를 만든다', (t) => {
     { path: 'docs/specs/.gitkeep', status: 'created' },
     { path: 'docs/archive/.gitkeep', status: 'created' },
     { path: 'AGENTS.md', status: 'created' },
+    { path: '.claude/settings.json', status: 'created' },
   ]);
 });
 
@@ -459,7 +460,7 @@ test('R4: 다시 실행해도 docs와 AGENTS.md는 내용과 수정 시각이 �
   assert.deepEqual(snapshot(), before);
   assert.deepEqual(
     results.slice(4).map((r) => r.status),
-    ['skipped', 'skipped', 'skipped', 'skipped'],
+    ['skipped', 'skipped', 'skipped', 'skipped', 'unchanged'],
   );
 });
 

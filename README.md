@@ -41,7 +41,9 @@ Claude Code에서는 `/ai-sdlc`, Codex에서는 `$ai-sdlc`를 입력하거나, �
 - 결과와 발견마다 새 검증 에이전트가 반대 입장에서 확인하고, 첫 줄에 `판정: 확인`, `판정: 그럴듯함`, `판정: 기각` 가운데 하나를 쓴다. 검토와 조사는 관점마다(기본은 버그와 논리 오류, 보안, spec 일치) 따로 띄운다. 답이 여럿일 수 있는 일은 안을 둘 이상 만들게 하고 심사 에이전트가 하나를 고른다.
 - lint hook(`scripts/lint.sh`)이 새 양식이면 하위 에이전트에서는 검사하지 않고, 하위 에이전트가 모두 끝난 뒤 부모가 한 번 검사해 오류를 그 범위의 하위 에이전트에게 돌려보낸다. 예전 양식(2026-11-29 전에 만든 것)이면 파일을 고치는 작업을 하나씩 맡기고, 다시 만드는 방법을 알린다.
 - 하위 에이전트는 끝나거나 막히면 `hc send`로 보고한다. 부모는 `hc wait`로 기다리고, 바뀐 파일과 테스트를 직접 확인한 뒤 사용자에게 보고한다. 더 시킬 일이 없는 터미널은 바로 정리한다.
+- 같은 결과를 두 번 고친 뒤에도 검증 에이전트가 기각하면 더 고치게 하지 않고 사용자에게 묻는다.
 - hc가 없거나 Claude Code가 hc 터미널 밖에서 돌면 Claude Code의 Agent 도구로 같은 방식을 따른다. 이때는 Codex를 쓸 수 없다.
+- 스킬을 읽을지는 Claude Code가 `description`을 보고 정하므로, 읽지 않고 직접 하는 때가 있다. 그래서 `harness init`이 `.claude/settings.json`에 UserPromptSubmit hook을 만든다. 이 hook은 요청마다 "작은 일이 아니면 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오"라는 줄을 맥락에 넣는다. `HARNESS_SUBAGENT`가 있는 하위 에이전트에는 넣지 않는다. Claude Code가 이 폴더의 작업 공간 신뢰를 수락해야 돈다.
 
 ### 필요한 것
 
@@ -102,11 +104,13 @@ harness init: /Users/me/some-project
   created    docs/specs/.gitkeep
   created    docs/archive/.gitkeep
   created    AGENTS.md
+  created    .claude/settings.json
 
 다음: AGENTS.md의 <TODO>에 실제 명령을 적고, Claude Code에서 /ai-sdlc, Codex에서 $ai-sdlc 를 실행하세요.
+orchestration hook: Claude Code는 이 폴더의 작업 공간 신뢰를 수락해야 돕니다.
 ```
 
-`ai-sdlc`는 Claude Code용과 Codex용 두 곳에, `orchestration`은 Claude Code용에만 설치한다. Codex용 `ai-sdlc`에는 Claude Code 블록을 뺀 내용을 쓴다. 블록 표시의 짝이 맞지 않으면 아무것도 쓰지 않고 1로 끝난다. hc가 `PATH`에 없으면 마지막 줄에 `hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.`가 나온다. 이때도 스킬은 설치되고 종료 코드는 0이다.
+`ai-sdlc`는 Claude Code용과 Codex용 두 곳에, `orchestration`은 Claude Code용에만 설치한다. `.claude/settings.json`에는 orchestration hook(위 "orchestration" 절)을 넣는다. lint hook을 켜면 같은 파일에 lint의 Stop hook도 넣는다. Codex용 `ai-sdlc`에는 Claude Code 블록을 뺀 내용을 쓴다. 블록 표시의 짝이 맞지 않으면 아무것도 쓰지 않고 1로 끝난다. hc가 `PATH`에 없으면 마지막 줄에 `hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.`가 나온다. 이때도 스킬은 설치되고 종료 코드는 0이다.
 
 다시 실행하면 스킬만 최신으로 맞춘다.
 
@@ -117,7 +121,8 @@ harness init: /Users/me/some-project
 | harness가 설치하지 않은 `.claude/skills/orchestration/`(심볼릭 링크이거나, `SKILL.md`의 frontmatter에 `installed-by: harness` 줄이 없는 것) | 건드리지 않는다(`skipped`). 처음 실행할 때도 같다. 설치된 스킬에서 이 줄을 지우면 harness가 더는 덮어쓰지 않고, 폴더를 지우고 다시 실행하면 새로 설치한다. |
 | `docs/STATUS.md`, `AGENTS.md` | 이미 있으면 건드리지 않는다(`skipped`). |
 | `docs/specs/`, `docs/archive/` | 폴더가 이미 있으면 아무것도 만들지 않는다(`skipped`). |
-| `scripts/lint.sh`, `.claude/settings.json`, `.codex/hooks.json`, git `pre-commit` | 이미 있으면 건드리지 않는다(`skipped`). `scripts/lint.sh`가 있으면 묻지 않고 빠진 hook만 만든다. |
+| `.claude/settings.json` | harness가 만든 내용이면 그대로 둔다(`unchanged`). orchestration hook만 든 것은 lint hook을 켜는 실행에서 lint의 Stop hook을 더한다(`updated`). 그 밖의 내용(예전에 harness가 lint용으로 만든 것 포함)이면 건드리지 않고(`skipped`), orchestration hook이 없으면 더할 JSON 조각을 마지막에 알린다. |
+| `scripts/lint.sh`, `.codex/hooks.json`, git `pre-commit` | 이미 있으면 건드리지 않는다(`skipped`). `scripts/lint.sh`가 있으면 묻지 않고 빠진 hook만 만든다. |
 
 현재 폴더 밖에는 쓰지 않는다. 예외는 git `pre-commit` 하나다. git worktree에서는 hook 폴더가 원래 저장소에 있어서 그 경로에 쓰고, 출력에 절대 경로로 보인다. 파일을 쓰지 못하면 그때까지 한 일을 출력하고 종료 코드 1로 끝난다.
 
@@ -149,7 +154,7 @@ lint 명령 [pnpm run lint]:
   - Claude Code: 그 폴더의 작업 공간 신뢰 창을 수락한다.
   - Codex: 그 프로젝트를 신뢰하고, `/hooks`에서 hook을 검토해 신뢰한다. hook 정의가 바뀌면 다시 신뢰해야 한다.
 - lint가 끝내 통과하지 않으면 에이전트는 계속 고치려 한다. 멈추려면 Esc를 누른다.
-- lint 명령을 찾지 못하거나 실행하지 못하면(종료 코드 127, 126) 막지 않는다. 그렇다는 안내를 쓰고 1로 끝난다. 에이전트가 `PATH`가 다른 환경에서 돌 때 hook이 끝없이 막는 일을 피하려는 것이다. 커밋은 1에도 실패한다.
+- lint 명령을 찾지 못하거나 실행하지 못하면(종료 코드 127, 126) 막지 않는다. `PATH`에 명령이 있고 실행할 수 있는지 확인하라는 안내를 쓰고 1로 끝난다. 에이전트가 `PATH`가 다른 환경에서 돌 때 hook이 끝없이 막는 일을 피하려는 것이다. 커밋은 1에도 실패한다.
 - 환경 변수 `HARNESS_SUBAGENT`가 비어 있지 않으면 검사하지 않고 통과한다. orchestration 스킬이 하위 에이전트를 이 값으로 띄우고, 하위 에이전트가 모두 끝난 뒤 부모가 한 번 검사한다. 같은 폴더에서 동시에 고치는 하위 에이전트가 서로의 파일 때문에 막히지 않게 하려는 것이다.
 - 위 두 가지는 2026-11-29 이후에 만든 `scripts/lint.sh`에만 있다. 그 전에 만든 파일을 바꾸려면 지우고 `harness init --lint-command "<명령>"`으로 다시 만든다. `harness init`은 이미 있는 `scripts/lint.sh`를 고치지 않는다.
 

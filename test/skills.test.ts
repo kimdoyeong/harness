@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { CLAUDE_OPEN, hasHarnessMark, stripClaudeBlocks } from '../src/init.ts';
+import { HINT_LINE } from '../src/lint.ts';
 import { hashes, realOrchestrationDir, realSkillDir, repoRoot } from './helpers.ts';
 
 const ORCHESTRATION = realOrchestrationDir;
@@ -32,6 +33,12 @@ test('skills R1: orchestration 스킬의 frontmatter에 폴더와 같은 이름�
   assert.match(fields.description ?? '', /hc/);
   assert.match(fields.description ?? '', /시작하기 전에 먼저 읽으시오/);
   assert.match(fields.description ?? '', /작은 일/);
+});
+
+test('cli R36: orchestration hook 줄의 작은 일 기준은 orchestration의 description과 같은 글자다', () => {
+  const criterion = '질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면';
+  assert.ok(HINT_LINE.startsWith(criterion), HINT_LINE);
+  assert.ok(frontmatter(path.join(ORCHESTRATION, 'SKILL.md')).description?.includes(criterion));
 });
 
 test('skills R1, cli R31: orchestration 원본의 frontmatter에 harness 표식이 있다', () => {

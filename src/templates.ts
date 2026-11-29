@@ -5,7 +5,7 @@ export const AGENTS_MD = `# AGENTS.md
 산출물은 docs/ 에 둔다.
 
 ## 스킬
-스킬을 만들거나 고칠 때는 Claude Code용 \`.claude/skills/<이름>/\`과 Codex용 \`.agents/skills/<이름>/\`에 같은 내용으로 둘 다 둔다.
+스킬을 만들거나 고칠 때는 Claude Code용 \`.claude/skills/<이름>/\`과 Codex용 \`.agents/skills/<이름>/\`에 같은 내용으로 둘 다 둔다. \`ai-sdlc\`와 \`orchestration\`은 \`harness init\`이 설치하고 덮어쓰므로 직접 맞추지 않는다. 두 환경의 \`ai-sdlc\`는 일부러 내용이 다르다.
 
 ## 명령
 | 목적 | 명령 |
