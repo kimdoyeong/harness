@@ -112,7 +112,7 @@ harness init: /Users/me/some-project
 
 | 대상 | 다시 실행했을 때 |
 |---|---|
-| `.claude/skills/ai-sdlc/`, `.agents/skills/ai-sdlc/`, `.claude/skills/orchestration/`의 파일 중 저장소에 있는 것 | 저장소 내용으로 덮어쓴다. 대상에서 고친 내용은 묻지 않고 사라지며 `updated`로 표시된다. |
+| `.claude/skills/ai-sdlc/`, `.agents/skills/ai-sdlc/`, `.claude/skills/orchestration/`의 파일 중 저장소에 있는 것 | 저장소 내용으로 덮어쓴다. Codex용 `ai-sdlc`는 Claude Code 블록을 뺀 내용으로 덮어쓴다. 대상에서 고친 내용은 묻지 않고 사라지며 `updated`로 표시된다. |
 | 스킬 폴더에 직접 더한 파일, 다른 스킬 폴더 | 건드리지 않는다. |
 | harness가 설치하지 않은 `.claude/skills/orchestration/`(심볼릭 링크이거나, `SKILL.md`의 frontmatter에 `installed-by: harness` 줄이 없는 것) | 건드리지 않는다(`skipped`). 처음 실행할 때도 같다. 설치된 스킬에서 이 줄을 지우면 harness가 더는 덮어쓰지 않고, 폴더를 지우고 다시 실행하면 새로 설치한다. |
 | `docs/STATUS.md`, `AGENTS.md` | 이미 있으면 건드리지 않는다(`skipped`). |
@@ -138,7 +138,7 @@ lint 명령 [pnpm run lint]:
 
 - lint 명령의 기본값은 `package.json`의 `scripts.lint`가 있을 때 `<패키지 매니저> run lint`다. 패키지 매니저는 `packageManager` 필드, 잠금 파일, `npm` 순으로 정한다. Enter를 누르면 기본값을 쓰고, 다른 명령을 입력해도 된다.
 - 터미널이 아닌 곳(파이프, CI, 에이전트)에서는 묻지 않는다. 그때는 옵션을 준다.
-  - `harness init --lint`: 기본값으로 만든다. 기본값이 없으면 아무것도 쓰지 않고 1로 끝난다.
+  - `harness init --lint`: 기본값으로 만든다. `scripts/lint.sh`가 없는데 기본값도 없으면 아무것도 쓰지 않고 1로 끝난다. `scripts/lint.sh`가 이미 있으면 그대로 두고 빠진 hook만 만든다.
   - `harness init --lint-command "make lint"`: 이 명령으로 만든다.
 - 명령은 `scripts/lint.sh` 한 곳에만 들어간다. 바꾸려면 이 파일만 고친다. `scripts/lint.sh`가 이미 있으면 `--lint-command`를 줘도 그 명령을 쓰지 않고 그렇다고 알린다. 이 파일과 `.claude/settings.json`, `.codex/hooks.json`은 커밋한다.
 - git `pre-commit`은 `.git/hooks/`에 있어 커밋되지 않는다. clone한 곳에서는 `harness init`을 다시 실행하면 빠진 hook만 다시 만든다.

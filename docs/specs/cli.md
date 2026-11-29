@@ -146,7 +146,7 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 | R1 | `harness init`은 대상의 `.claude/skills/ai-sdlc/`(Claude Code용)와 `.agents/skills/ai-sdlc/`(Codex용)에 원본의 모든 파일을 만든다. Claude Code용은 원본과 같은 내용이고, Codex용은 R32대로 Claude Code 블록을 뺀 내용이다. `.DS_Store`는 복사하지 않는다. | 자동 테스트: 빈 임시 폴더에서 실행한 뒤 두 대상 폴더의 파일 목록이 원본과 같고, Claude Code용의 해시는 원본과, Codex용의 해시는 블록을 뺀 원본과 같다. |
 | R2 | `docs/STATUS.md`, `docs/specs/.gitkeep`, `docs/archive/.gitkeep`을 만든다. `docs/specs/`나 `docs/archive/`가 이미 있으면 그 폴더에는 아무것도 만들지 않는다. | 자동 테스트: 빈 폴더에서 세 파일이 생긴다. `docs/specs/a.md`가 있는 폴더에서는 `docs/specs/.gitkeep`이 생기지 않는다. |
 | R3 | `AGENTS.md`를 아래 "화면과 인터페이스"의 내용으로 만든다. | 자동 테스트: 생성된 파일이 기대 내용과 같다. |
-| R4 | 다시 실행하면 스킬 파일은 원본 내용(Codex용 ai-sdlc는 R32를 적용한 내용)이 되고, `docs/` 아래 파일과 `AGENTS.md`는 바뀌지 않는다. | 자동 테스트: 첫 실행 뒤 대상의 `SKILL.md`, `docs/STATUS.md`, `AGENTS.md`를 고치고 다시 실행한다. `SKILL.md`는 원본 해시로 돌아오고, 나머지 둘은 고친 내용과 수정 시각이 그대로다. |
+| R4 | 다시 실행하면 스킬 파일은 원본 내용(Codex용 ai-sdlc는 R32를 적용한 내용)이 되고, `docs/` 아래 파일과 `AGENTS.md`는 바뀌지 않는다. | 자동 테스트: 첫 실행 뒤 대상의 `SKILL.md`, `docs/STATUS.md`, `AGENTS.md`를 고치고 다시 실행한다. Claude Code용 `SKILL.md`는 원본의 해시로, Codex용 `SKILL.md`는 블록을 뺀 원본의 해시로 돌아오고, 나머지 둘은 고친 내용과 수정 시각이 그대로다. |
 | R5 | 다룬 파일마다 한 줄씩 상태를 출력한다: `created`, `updated`, `unchanged`, `skipped`. 성공하면 종료 코드는 0이다. | 자동 테스트: 첫 실행과 두 번째 실행의 출력과 종료 코드가 아래 예시와 같다. |
 | R6 | 스킬은 실행할 때 원본에서 읽는다. 원본을 고친 뒤 다시 링크하거나 빌드하지 않아도 다음 `harness init`에 반영된다. | 자동 테스트: 원본 위치를 임시 폴더로 바꿔 실행하고, 원본 파일을 고친 뒤 다시 실행하면 대상이 바뀐다. 수동: 링크된 상태에서 원본 `SKILL.md`를 고치고 대상에서 다시 실행한다. |
 | R7 | 대상 폴더 밖에는 쓰지 않는다. 네트워크를 쓰지 않는다. | 자동 테스트: 쓰려는 경로가 모두 대상 폴더 아래다. 코드 검토: 네트워크를 쓰는 모듈과 의존성이 없다. |
