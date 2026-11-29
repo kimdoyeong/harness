@@ -43,7 +43,7 @@ Claude Code에서는 `/ai-sdlc`, Codex에서는 `$ai-sdlc`를 입력하거나, �
 - 하위 에이전트는 끝나거나 막히면 `hc send`로 보고한다. 부모는 `hc wait`로 기다리고, 바뀐 파일과 테스트를 직접 확인한 뒤 사용자에게 보고한다. 더 시킬 일이 없는 터미널은 바로 정리한다.
 - 같은 결과를 두 번 고친 뒤에도 검증 에이전트가 기각하면 더 고치게 하지 않고 사용자에게 묻는다.
 - hc가 없거나 Claude Code가 hc 터미널 밖에서 돌면 Claude Code의 Agent 도구로 같은 방식을 따른다. 이때는 Codex를 쓸 수 없다.
-- 스킬을 읽을지는 Claude Code가 `description`을 보고 정하므로, 읽지 않고 직접 하는 때가 있다. 그래서 `harness init`이 `.claude/settings.json`에 UserPromptSubmit hook을 만든다. 이 hook은 요청마다 "작은 일이 아니면 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오"라는 줄을 맥락에 넣는다. `HARNESS_SUBAGENT`가 있는 하위 에이전트에는 넣지 않는다. Claude Code가 이 폴더의 작업 공간 신뢰를 수락해야 돈다.
+- 스킬을 읽을지는 Claude Code가 `description`을 보고 정하므로, 읽지 않고 직접 하는 때가 있다. 그래서 `harness init`이 `.claude/settings.json`에 UserPromptSubmit hook을 만든다. 대상에 harness가 만들지 않은 `.claude/settings.json`이 이미 있으면 넣지 않고, 더할 JSON 조각을 알린다. 이 hook은 요청마다 "작은 일이 아니면 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오"라는 줄을 맥락에 넣는다. `HARNESS_SUBAGENT`가 비어 있지 않은 하위 에이전트에는 넣지 않는다. Claude Code가 이 폴더의 작업 공간 신뢰를 수락해야 돈다.
 
 ### 필요한 것
 
@@ -112,7 +112,7 @@ orchestration hook: Claude Code는 이 폴더의 작업 공간 신뢰를 수락�
 
 `ai-sdlc`는 Claude Code용과 Codex용 두 곳에, `orchestration`은 Claude Code용에만 설치한다. `.claude/settings.json`에는 orchestration hook(위 "orchestration" 절)을 넣는다. lint hook을 켜면 같은 파일에 lint의 Stop hook도 넣는다. Codex용 `ai-sdlc`에는 Claude Code 블록을 뺀 내용을 쓴다. 블록 표시의 짝이 맞지 않으면 아무것도 쓰지 않고 1로 끝난다. hc가 `PATH`에 없으면 마지막 줄에 `hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.`가 나온다. 이때도 스킬은 설치되고 종료 코드는 0이다.
 
-다시 실행하면 스킬만 최신으로 맞춘다.
+다시 실행하면 스킬은 최신으로 맞추고, 나머지는 아래 표대로 다룬다. `--lint`나 `--lint-command`를 주면 빠진 lint hook 파일도 만든다.
 
 | 대상 | 다시 실행했을 때 |
 |---|---|
@@ -122,7 +122,7 @@ orchestration hook: Claude Code는 이 폴더의 작업 공간 신뢰를 수락�
 | `docs/STATUS.md`, `AGENTS.md` | 이미 있으면 건드리지 않는다(`skipped`). |
 | `docs/specs/`, `docs/archive/` | 폴더가 이미 있으면 아무것도 만들지 않는다(`skipped`). |
 | `.claude/settings.json` | harness가 만든 내용이면 그대로 둔다(`unchanged`). orchestration hook만 든 것은 lint hook을 켜는 실행에서 lint의 Stop hook을 더한다(`updated`). 그 밖의 내용(예전에 harness가 lint용으로 만든 것 포함)이면 건드리지 않고(`skipped`), orchestration hook이 없으면 더할 JSON 조각을 마지막에 알린다. |
-| `scripts/lint.sh`, `.codex/hooks.json`, git `pre-commit` | 이미 있으면 건드리지 않는다(`skipped`). `scripts/lint.sh`가 있으면 묻지 않고 빠진 hook만 만든다. |
+| `scripts/lint.sh`, `.codex/hooks.json`, git `pre-commit` | 이미 있으면 건드리지 않는다(`skipped`). git `pre-commit`은 harness가 만든 것과 같으면 `unchanged`다. `scripts/lint.sh`가 있으면 묻지 않고 빠진 hook만 만든다. |
 
 현재 폴더 밖에는 쓰지 않는다. 예외는 git `pre-commit` 하나다. git worktree에서는 hook 폴더가 원래 저장소에 있어서 그 경로에 쓰고, 출력에 절대 경로로 보인다. 파일을 쓰지 못하면 그때까지 한 일을 출력하고 종료 코드 1로 끝난다.
 

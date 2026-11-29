@@ -169,7 +169,7 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 | R11 | intent의 성공 기준: 빈 프로젝트에서 한 번 실행한 뒤 그 폴더의 Claude Code에서 `/ai-sdlc`가 동작한다. | 수동: 임시 폴더에서 `harness init` 뒤 Claude Code를 열어 `/ai-sdlc`를 실행한다. |
 
 ### lint hook (`lint-hook-option` 주기)
-"lint hook 파일"은 `scripts/lint.sh`, git의 `pre-commit`, `.claude/settings.json`, `.codex/hooks.json` 네 가지다. 내용은 아래 "화면과 인터페이스"의 "생성되는 lint hook 파일"에 있다.
+"lint hook 파일"은 `scripts/lint.sh`, git의 `pre-commit`, `.claude/settings.json`, `.codex/hooks.json` 네 가지다. 내용은 아래 "화면과 인터페이스"의 "생성되는 lint hook 파일"에 있다. 이 절에서 "lint hook 파일을 만들지 않는다"고 한 실행에서도 `.claude/settings.json`은 R35에 따라 orchestration hook만 든 내용으로 만든다(`orchestration-fanout` 주기).
 
 | ID | 요구사항 | 확인 방법 |
 |---|---|---|
