@@ -57,7 +57,7 @@ const TRUST_NOTE =
 
 const ORCHESTRATION_TRUST_NOTE = 'orchestration hook: Claude Code는 이 폴더의 작업 공간 신뢰를 수락해야 돕니다.';
 
-const HINT_MISSING_NOTE = `${CLAUDE_SETTINGS_FILE}이 이미 있어 orchestration hook을 넣지 않았습니다. 그 파일의 "hooks"에 다음을 더하세요: "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": ${HINT_COMMAND_JSON} }] }]`;
+const HINT_MISSING_NOTE = `${CLAUDE_SETTINGS_FILE}이 이미 있어 orchestration hook을 넣지 않았습니다. 그 파일의 "hooks"(없으면 만들어서)에 다음을 더하세요: "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": ${HINT_COMMAND_JSON} }] }]`;
 
 const NOT_ASKED_NOTE =
   'lint hook을 만들지 않았습니다. 묻지 않고 만들려면 harness init --lint 나 harness init --lint-command "<명령>" 을 실행하세요.';

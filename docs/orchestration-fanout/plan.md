@@ -215,4 +215,4 @@ Test에서 찾은 것(아래 "Test에서 찾은 것")에 사용자가 결정한 
 - **구현 맥락을 모르는 Codex 점검(`evidence-fanout/fresh-hook.md`):** lint 없이, `--lint-command`로, 옵션 없이 차례로 실행하면 `.claude/settings.json`이 `created`, `updated`, `unchanged` 순이었다. 생성본 두 가지는 spec과 바이트까지 같았다. 사용자가 쓴 파일은 둘 다 그대로 남았다. 안내는 hook 명령이 없는 `{}`에만 나왔다. hook 명령은 `HARNESS_SUBAGENT=1`이면 출력이 없고, 빈 값이거나 없으면 한 줄을 냈다. 동작에서는 발견이 없다.
   - 고친 것: README 넷(다시 실행 설명, 표의 git `pre-commit`, 이미 있는 파일에는 hook을 넣지 않는다는 것, "비어 있지 않은"), cli spec의 "lint hook 파일" 정의에 R35 예외 한 문장.
   - 고치지 않은 것: hook 줄과 orchestration의 `description`에는 본문의 "확인 명령 하나로 결과를 확인할 수 있는" 조건이 없다. 줄은 스킬을 읽으라고만 하고, 기준 전체는 본문에 있다. `--lint` 안내가 `package.json`이 없는 대상에도 나오는 것은 이전 주기부터 있던 일이다. 사용자가 쓴 파일 두 경우의 `skipped` 줄이 같은 것은 끝의 안내로 구분된다.
-  - 사용자에게 물을 것: 더할 조각 안내의 "그 파일의 "hooks"에 다음을 더하세요"는 `{}`처럼 `"hooks"`가 없는 파일에서 헷갈린다.
+  - 사용자가 결정해 고친 것: 더할 조각 안내의 "그 파일의 "hooks"에 다음을 더하세요"는 `{}`처럼 `"hooks"`가 없는 파일에서 헷갈린다. "(없으면 만들어서)"를 더했다(cli R35).

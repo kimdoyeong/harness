@@ -136,7 +136,7 @@ const NOT_ASKED =
 const TRUST =
   'lint hook: Claude Code는 이 폴더의 작업 공간 신뢰를 수락해야, Codex는 이 프로젝트를 신뢰하고 /hooks에서 hook을 신뢰해야 돕니다.';
 const ORCHESTRATION_TRUST = 'orchestration hook: Claude Code는 이 폴더의 작업 공간 신뢰를 수락해야 돕니다.';
-const HINT_MISSING = `.claude/settings.json이 이미 있어 orchestration hook을 넣지 않았습니다. 그 파일의 "hooks"에 다음을 더하세요: "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": ${HINT_COMMAND_JSON} }] }]`;
+const HINT_MISSING = `.claude/settings.json이 이미 있어 orchestration hook을 넣지 않았습니다. 그 파일의 "hooks"(없으면 만들어서)에 다음을 더하세요: "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": ${HINT_COMMAND_JSON} }] }]`;
 const NEXT = '다음: AGENTS.md의 <TODO>에 실제 명령을 적고, Claude Code에서 /ai-sdlc, Codex에서 $ai-sdlc 를 실행하세요.';
 const BASE = `  created    .claude/skills/ai-sdlc/SKILL.md
   created    .claude/skills/ai-sdlc/templates.md

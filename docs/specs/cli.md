@@ -103,6 +103,7 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
   3. R31로 orchestration을 건너뛰어도 hook을 만든다. 버린 안: 그때는 만들지 않기.
   4. 이 저장소의 `.claude/settings.json`은 이 주기에 손으로 두 hook을 든 내용으로 바꾼다.
   5. lint hook 파일을 만들지 않고 `.claude/settings.json`만 만들거나 고친 실행의 신뢰 안내(R23).
+- Test에서 고친 것(같은 날 사용자 결정): R35의 안내를 "그 파일의 \"hooks\"(없으면 만들어서)에 다음을 더하세요"로 바꿨다. 이유: 구현 맥락을 모르는 하위 에이전트의 점검에서 `{}`처럼 `"hooks"`가 없는 파일에는 어디에 더할지 헷갈린다고 했다.
 
 ## 현재 상태
 코드에서 확인한 사실(2026-11-25, 브랜치 `scaffold-cli`).
@@ -212,7 +213,7 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 
 | ID | 요구사항 | 확인 방법 |
 |---|---|---|
-| R35 | `harness init`은 실행마다 `.claude/settings.json`을 다룬다(R31로 orchestration을 건너뛰어도, R26이어도). 쓸 내용은 lint hook을 만드는 실행이면 orchestration hook과 Stop hook을 든 것, 아니면 orchestration hook만 든 것이다(아래 "생성되는 lint hook 파일"). 파일이 없으면 만든다(`created`). 두 hook을 든 내용과 같거나, 이번에 쓸 내용과 같으면 `unchanged`다. orchestration hook만 든 내용과 같은데 이번에 두 hook을 쓰면 고친다(`updated`). 그 밖이면 건드리지 않고 `skipped`(이미 있음)이며, 파일에 hook 명령의 JSON 문자열이 들어 있지 않으면 출력 끝에 `.claude/settings.json이 이미 있어 orchestration hook을 넣지 않았습니다. 그 파일의 "hooks"에 다음을 더하세요: "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "[ -n \"$HARNESS_SUBAGENT\" ] \|\| echo '질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면, 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오.'" }] }]`를 쓴다. 출력 줄은 lint hook을 만드는 실행이면 지금 자리(git `pre-commit` 다음), 아니면 `AGENTS.md` 줄 다음이다. | 자동 테스트: 빈 폴더에서 lint 없이, `--lint-command`로 실행한 내용이 spec의 코드 블록과 같다. 다시 실행하면 `unchanged`다. lint 없이 만든 뒤 `--lint-command`로 다시 실행하면 `updated`이고 두 hook을 든 내용이 된다. 두 hook을 든 파일에서 lint 없이 실행하면 `unchanged`다. 예전 lint용 내용, 사용자가 쓴 내용, hook 명령이 든 사용자의 내용에서 각각 내용과 수정 시각이 그대로이고, 안내가 앞의 둘에만 있다. |
+| R35 | `harness init`은 실행마다 `.claude/settings.json`을 다룬다(R31로 orchestration을 건너뛰어도, R26이어도). 쓸 내용은 lint hook을 만드는 실행이면 orchestration hook과 Stop hook을 든 것, 아니면 orchestration hook만 든 것이다(아래 "생성되는 lint hook 파일"). 파일이 없으면 만든다(`created`). 두 hook을 든 내용과 같거나, 이번에 쓸 내용과 같으면 `unchanged`다. orchestration hook만 든 내용과 같은데 이번에 두 hook을 쓰면 고친다(`updated`). 그 밖이면 건드리지 않고 `skipped`(이미 있음)이며, 파일에 hook 명령의 JSON 문자열이 들어 있지 않으면 출력 끝에 `.claude/settings.json이 이미 있어 orchestration hook을 넣지 않았습니다. 그 파일의 "hooks"(없으면 만들어서)에 다음을 더하세요: "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "[ -n \"$HARNESS_SUBAGENT\" ] \|\| echo '질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면, 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오.'" }] }]`를 쓴다. 출력 줄은 lint hook을 만드는 실행이면 지금 자리(git `pre-commit` 다음), 아니면 `AGENTS.md` 줄 다음이다. | 자동 테스트: 빈 폴더에서 lint 없이, `--lint-command`로 실행한 내용이 spec의 코드 블록과 같다. 다시 실행하면 `unchanged`다. lint 없이 만든 뒤 `--lint-command`로 다시 실행하면 `updated`이고 두 hook을 든 내용이 된다. 두 hook을 든 파일에서 lint 없이 실행하면 `unchanged`다. 예전 lint용 내용, 사용자가 쓴 내용, hook 명령이 든 사용자의 내용에서 각각 내용과 수정 시각이 그대로이고, 안내가 앞의 둘에만 있다. |
 | R36 | orchestration hook의 명령은 `HARNESS_SUBAGENT`가 비어 있지 않으면 아무것도 출력하지 않고 0으로 끝난다. 비어 있으면 아래 hook 줄 한 줄을 stdout에 쓰고 0으로 끝난다. hook 줄의 작은 일 기준은 orchestration의 `description`과 같은 글자다. | 자동 테스트: 생성된 파일의 명령을 `sh -c`로 `HARNESS_SUBAGENT=1`, 빈 값, 없음으로 돌린 stdout과 종료 코드. 기준 문구가 orchestration의 `description`에 있다. 수동: R37. |
 | R37 | intent의 성공 기준: hook을 둔 연습용 저장소에서 세션 3의 첫 시도처럼 스킬을 읽지 않았던 요청을 새 세션으로 다섯 번 보내면 다섯 번 모두 orchestration을 읽고 시작한다. | 수동: 세션마다 스킬을 읽었는지만 보고 끊는다. 기록을 `docs/orchestration-fanout/plan.md`의 증거에 남긴다. |
 
@@ -426,7 +427,7 @@ harness init: /Users/me/some-project
 ```
   skipped    .claude/settings.json (이미 있음)
 ...
-.claude/settings.json이 이미 있어 orchestration hook을 넣지 않았습니다. 그 파일의 "hooks"에 다음을 더하세요: "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "[ -n \"$HARNESS_SUBAGENT\" ] || echo '질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면, 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오.'" }] }]
+.claude/settings.json이 이미 있어 orchestration hook을 넣지 않았습니다. 그 파일의 "hooks"(없으면 만들어서)에 다음을 더하세요: "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "[ -n \"$HARNESS_SUBAGENT\" ] || echo '질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면, 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오.'" }] }]
 ```
 
 git hook의 그 밖의 줄:
