@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { hasHarnessMark } from '../src/init.ts';
-import { hashes, realOrchestrationDir, repoRoot } from './helpers.ts';
+import { CLAUDE_OPEN, hasHarnessMark, stripClaudeBlocks } from '../src/init.ts';
+import { hashes, realOrchestrationDir, realSkillDir, repoRoot } from './helpers.ts';
 
 const ORCHESTRATION = realOrchestrationDir;
 const CODEX_ORCHESTRATION = path.join(repoRoot, '.agents/skills/orchestration');
+const AI_SDLC = path.join(realSkillDir, 'SKILL.md');
+const aiSdlc = () => fs.readFileSync(AI_SDLC);
 
 function frontmatter(file: string): Record<string, string> {
   const match = /^---\n([\s\S]*?)\n---\n/.exec(fs.readFileSync(file, 'utf8'));
@@ -36,4 +38,18 @@ test('skills R1, cli R31: orchestration 원본의 frontmatter에 harness 표식�
 
 test('R29: 이 저장소의 Claude용 orchestration 스킬과 Codex용 사본은 내용이 같다', () => {
   assert.deepEqual(hashes(CODEX_ORCHESTRATION), hashes(ORCHESTRATION));
+});
+
+test('skills R18: ai-sdlc 원본에 짝이 맞는 Claude Code 블록이 셋 있고, 뺀 내용에는 orchestration이 없다', () => {
+  const lines = aiSdlc().toString('utf8').split('\n');
+  assert.equal(lines.filter((line) => line === CLAUDE_OPEN).length, 3);
+  const stripped = stripClaudeBlocks('SKILL.md', aiSdlc()).toString('utf8');
+  assert.doesNotMatch(stripped, /orchestration/);
+  assert.doesNotMatch(stripped, /claude-code/);
+});
+
+test('skills R19: Claude Code용과 Codex용 ai-sdlc 모두에 작은 일 절이 있고 description이 그 절을 가리킨다', () => {
+  assert.match(aiSdlc().toString('utf8'), /\n## 작은 일\n/);
+  assert.match(stripClaudeBlocks('SKILL.md', aiSdlc()).toString('utf8'), /\n## 작은 일\n/);
+  assert.match(frontmatter(AI_SDLC).description ?? '', /작은 일/);
 });

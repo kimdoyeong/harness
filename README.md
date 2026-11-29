@@ -15,7 +15,9 @@ AI 코딩 에이전트와 일할 때 쓰는 스킬 모음이다. 지금은 `ai-s
 | Deploy | 머지, 릴리스 | 운영에 닿는 모든 실행 |
 | Maintain | `docs/STATUS.md`, 다음 `intent.md` | 지금 고칠지, 미룰지, 닫을지 |
 
-버그 수정이나 문구 수정처럼 의도와 요구사항이 바뀌지 않는 변경은 Plan과 Design을 건너뛰는 "작은 변경" 절차를 따른다.
+버그 수정이나 문구 수정처럼 의도와 요구사항이 바뀌지 않는 변경은 Plan과 Design을 건너뛰는 "작은 변경" 절차를 따른다. 질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치고 확인 명령 하나로 결과를 확인할 수 있는 일은 "작은 일"이라 이 스킬을 적용하지 않고 바로 한다.
+
+Claude Code용에는 Build, Test, Deploy에서 일을 orchestration 스킬로 나눠 맡기라는 줄이 더 있다. Codex용에는 없다.
 
 스킬은 절차만 정한다. 테스트, 빌드, 배포에 쓰는 실제 명령은 스킬을 쓰는 프로젝트의 `AGENTS.md`나 `CLAUDE.md`, README에 적어 둔다.
 
@@ -23,7 +25,7 @@ AI 코딩 에이전트와 일할 때 쓰는 스킬 모음이다. 지금은 `ai-s
 
 - [`.claude/skills/ai-sdlc/SKILL.md`](.claude/skills/ai-sdlc/SKILL.md): 단계별 절차와 공통 규칙
 - [`.claude/skills/ai-sdlc/templates.md`](.claude/skills/ai-sdlc/templates.md): `intent.md`, `spec.md`, `plan.md`, `STATUS.md` 양식
-- `.agents/skills/ai-sdlc/`: Codex가 읽는 사본. 위 두 파일과 내용이 같아야 하며 `pnpm test`가 확인한다. 스킬을 고치면 두 폴더를 함께 고친다.
+- `.agents/skills/ai-sdlc/`: Codex가 읽는 사본. 위 두 파일에서 Claude Code 블록(줄 전체가 `<!-- claude-code -->`인 줄부터 `<!-- /claude-code -->`인 줄까지)을 뺀 내용과 같아야 하며 `pnpm test`가 확인한다. 원본을 고친 뒤 이 저장소에서 `harness init`을 실행하면 사본이 맞춰진다.
 
 ### 사용
 
@@ -102,7 +104,7 @@ harness init: /Users/me/some-project
 다음: AGENTS.md의 <TODO>에 실제 명령을 적고, Claude Code에서 /ai-sdlc, Codex에서 $ai-sdlc 를 실행하세요.
 ```
 
-`ai-sdlc`는 Claude Code용과 Codex용 두 곳에, `orchestration`은 Claude Code용에만 설치한다. hc가 `PATH`에 없으면 마지막 줄에 `hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.`가 나온다. 이때도 스킬은 설치되고 종료 코드는 0이다.
+`ai-sdlc`는 Claude Code용과 Codex용 두 곳에, `orchestration`은 Claude Code용에만 설치한다. Codex용 `ai-sdlc`에는 Claude Code 블록을 뺀 내용을 쓴다. 블록 표시의 짝이 맞지 않으면 아무것도 쓰지 않고 1로 끝난다. hc가 `PATH`에 없으면 마지막 줄에 `hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.`가 나온다. 이때도 스킬은 설치되고 종료 코드는 0이다.
 
 다시 실행하면 스킬만 최신으로 맞춘다.
 
