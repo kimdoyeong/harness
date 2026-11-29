@@ -53,3 +53,9 @@ test('skills R19: Claude Code용과 Codex용 ai-sdlc 모두에 작은 일 절이
   assert.match(stripClaudeBlocks('SKILL.md', aiSdlc()).toString('utf8'), /\n## 작은 일\n/);
   assert.match(frontmatter(AI_SDLC).description ?? '', /작은 일/);
 });
+
+test('skills R3, R19: 작은 일의 기준 문구가 orchestration과 ai-sdlc에 같은 글자로 있다', () => {
+  const criterion = '한 파일에서 20줄 이하를 고치고 확인 명령 하나로 결과를 확인할 수 있는 일';
+  assert.ok(fs.readFileSync(path.join(ORCHESTRATION, 'SKILL.md'), 'utf8').includes(criterion));
+  assert.ok(aiSdlc().toString('utf8').includes(criterion));
+});
