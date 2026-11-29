@@ -1,5 +1,5 @@
 # Plan: orchestration 스킬의 공격적 위임
-Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/skills.md`, `docs/specs/cli.md` (approved 2026-11-29). Intent: `docs/orchestration-fanout/intent.md` (approved 2026-11-29).
+Author: Doyeong Kim. Status: approved (2026-11-29). Test 중 6단계를 더해 같은 날 다시 승인받았다. Spec: `docs/specs/skills.md`, `docs/specs/cli.md` (approved 2026-11-29). Intent: `docs/orchestration-fanout/intent.md` (approved 2026-11-29).
 
 ## 확인이 필요한 우려 사항
 1. **R32 오류 문구가 지금의 오류 형식과 다르다.** spec R32는 stderr에 `harness init: 원본 <파일>의 claude-code 표시가 짝이 맞지 않습니다.`를 쓰라고 한다. 그런데 `src/cli.ts`는 쓰기 오류가 아닌 오류를 모두 `오류: <메시지>`로 쓴다(예: `오류: templates.md에서 "## docs/STATUS.md" 절을 찾지 못했습니다.`). R32만 다른 머리말을 쓰려면 cli에 따로 갈래를 둬야 한다.
@@ -70,6 +70,25 @@ Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/skills.md`
 - `README.md`의 orchestration 절을 새 동작에 맞춰 고친다: 위임이 기본, 범위, 검증, 여러 안, 하위 에이전트의 `HARNESS_SUBAGENT`와 `PATH`.
 - 테스트: 기존 skills R1, R29와 3단계의 R19 기준 문구 테스트다. 스킬 본문은 코드 검토로 spec과 맞춰 본다.
 
+### 6. Test 중 더한 것: orchestration hook, 기각 규칙, 문구 둘 (cli R3, R19, R23, R34~R37, skills R12)
+Test에서 찾은 것(아래 "Test에서 찾은 것")에 사용자가 결정한 것이다. 1~5단계처럼 부모가 직접 구현한다. 코드와 테스트와 spec 예시가 한 묶음으로 얽혀 범위를 나누기 어렵다. 끝나면 Deploy 검토에서 관점별 검토자와 발견마다 검증자를 띄운다.
+
+1. **`src/lint.ts`:** hook 줄과 그 명령을 상수로 둔다. `.claude/settings.json`을 두 가지(orchestration hook만, 두 hook)로 둔다. 126·127 안내를 R34의 새 문구로 바꾼다. 이 저장소의 `scripts/lint.sh`를 다시 만든다.
+2. **`src/init.ts`:** `.claude/settings.json`을 R35대로 다룬다. lint hook을 만들면 지금 자리에서, 아니면 `AGENTS.md` 다음에 한 번만 다룬다. `skipped`이면 파일에 hook 명령의 JSON 문자열이 있는지 결과에 남긴다.
+3. **`src/cli.ts`:** R23의 orchestration hook 안내와 R35의 더할 조각 안내를 notes에 넣는다. 순서는 신뢰 안내, git `pre-commit` 안내, R35 안내, 그 밖의 안내, hc 안내다. 도움말을 spec대로 고친다.
+4. **`src/templates.ts`:** `AGENTS_MD`의 "스킬" 절을 spec대로 고친다.
+5. **orchestration 스킬 8.1과 8.3:** 두 번 고친 뒤에도 기각되면 사용자에게 묻는 규칙을 더한다. `.agents/skills/orchestration/`에 그대로 복사한다.
+6. **이 저장소의 `.claude/settings.json`:** 두 hook을 든 내용으로 바꾼다(cli R35의 결정 4).
+7. **`README.md`:** orchestration 절에 hook을, 다시 실행 표에 `.claude/settings.json` 줄을, lint 절에 두 hook과 126 안내를 적는다.
+8. **테스트:**
+   - `test/lint.test.ts`: 두 가지 `.claude/settings.json`이 spec의 코드 블록과 같다. hook 명령을 `sh -c`로 `HARNESS_SUBAGENT=1`, 빈 값, 없음으로 돌린다(R36). R34의 새 문구.
+   - `test/init.test.ts`: R35의 경우들(없음, 다시 실행, lint 없이 만든 뒤 lint, 두 hook에서 lint 없이, 예전 lint용, 사용자 내용, hook 명령이 든 사용자 내용).
+   - `test/cli.test.ts`: 출력 예시(첫 실행, 다시 실행, R31, R26, lint 질문, 안내 줄 순서).
+   - `test/skills.test.ts`: hook 줄의 작은 일 기준이 orchestration의 `description`에 있다(R36).
+9. **Test:**
+   - R37: 세션 3의 연습용 저장소를 새 harness로 다시 만들고, 세션 3의 요청을 새 Claude Code 세션으로 다섯 번 보낸다. 세션마다 스킬을 읽었는지만 보고 끊는다. 하위 에이전트는 띄우게 두지 않는다. 비용: Claude Code 세션 다섯, 세션마다 몇 턴. 돌리기 전에 다시 알린다.
+   - 구현 맥락을 모르는 Codex 하나에게 빈 폴더의 `harness init`과 `--lint` 다시 실행, 이미 있는 `.claude/settings.json`의 흐름을 실행해 보고하게 한다.
+
 ### 5. 마무리 확인
 - `pnpm test`가 통과하고 `src/` 줄 커버리지가 90% 이상이다.
 - 이 저장소에서 `node bin/harness.ts init`을 실행하면 두 ai-sdlc 폴더와 orchestration이 모두 `unchanged`다(R8). 실행 전후의 `git status`가 같아야 한다.
@@ -84,6 +103,8 @@ Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/skills.md`
 - `docs/specs/cli.md`(우려 사항 1이 승인되면 R32의 문구), `docs/orchestration-fanout/plan.md`(Test의 증거)
 
 ## 리스크
+- **Claude Code가 UserPromptSubmit hook의 stdout을 맥락에 넣는지 이 컴퓨터에서 확인하지 않았다(6단계).** 문서상으로는 0으로 끝난 명령의 stdout이 맥락에 들어간다. 대비: R37의 첫 세션에서 기록에 hook 줄이 보이는지 먼저 본다. 보이지 않으면 멈추고 JSON 출력(`hookSpecificOutput.additionalContext`)으로 바꿀지 묻는다.
+- **예전에 harness가 lint용으로 만든 `.claude/settings.json`이 있는 대상은 hook이 저절로 생기지 않는다(6단계).** 사용자가 고른 결과다. R35의 안내가 더할 조각을 알린다.
 - **Codex가 Stop hook의 1을 어떻게 다루는지 모른다.** Claude Code는 0과 2가 아닌 종료 코드를 막지 않는 오류로 다룬다. Codex는 확인하지 않았다. 대비: Test 첫 세션 전에 hc 터미널의 Codex로 lint 명령이 127로 끝나는 연습용 저장소를 열어, 한 턴 뒤 막히지 않고 끝나는지 본다. 막히면 멈추고, R34를 고칠지 사용자에게 묻는다.
 - **하위 에이전트가 `HARNESS_SUBAGENT=1`인 채로 lint를 확인하지 않고 끝낼 수 있다.** 작성자 양식은 lint 명령을 직접 돌리라고 하고, R16이 부모의 마지막 검사로 막는다.
 - **하위 에이전트가 `HARNESS_SUBAGENT=1`인 채로 `pnpm test`를 돌리면 이 저장소의 lint 테스트가 R33 때문에 바뀐 결과를 볼 수 있다.** 1단계에서 `test/lint.test.ts`가 그 값을 지운다.
@@ -97,6 +118,7 @@ Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/skills.md`
 ## 되돌리는 방법
 - 머지 전: 이 브랜치를 버린다(`git switch main && git branch -D orchestration-fanout`).
 - 머지 후: `git revert -m 1 <머지 커밋>` 뒤 push. 대상 프로젝트는 되돌린 harness로 `harness init`을 다시 실행하면 스킬이 예전 내용으로 돌아간다(R4).
+- 6단계로 대상에 생긴 `.claude/settings.json`은 되돌린 harness가 지우지 않는다. 남겨 두면 요청마다 hook 줄이 들어가고, 지우면 된다. lint hook도 켰다면 지운 뒤 되돌린 harness로 `harness init --lint`를 다시 실행한다.
 - 대상에 이미 만든 새 양식의 `scripts/lint.sh`는 그대로 남는다. 예전 스킬에서도 동작한다. `HARNESS_SUBAGENT`가 없는 환경에서는 예전 양식과 같고, 다른 점은 126·127이 2 대신 1이라는 것뿐이다. 되돌릴 수 없는 변경은 없다.
 
 ## 성공 기준

@@ -1,5 +1,5 @@
 # Intent: orchestration 스킬의 공격적 위임
-Author: Doyeong Kim (저장소 소유자). Status: approved (2026-11-29). 처음 승인한 뒤 Design 중 사용자의 요청으로 "ai-sdlc의 작은 일"을 더해 다시 승인받았다(2026-11-29).
+Author: Doyeong Kim (저장소 소유자). Status: approved (2026-11-29). 처음 승인한 뒤 Design 중 사용자의 요청으로 "ai-sdlc의 작은 일"을 더해 다시 승인받았다(2026-11-29). Test 중 사용자의 결정으로 "스킬을 읽게 하는 hook"과 "기각이 되풀이될 때"를 더했다(2026-11-29, 같은 날 다시 승인).
 
 ## Problem
 orchestration 스킬이 하위 에이전트를 아껴 쓴다.
@@ -23,6 +23,8 @@ orchestration 스킬을 읽은 Claude Code가 dynamic workflow처럼 하위 에�
 - **동시 수정:** 하위 에이전트마다 겹치지 않는 범위(파일·폴더)를 긋고, 같은 폴더에서 동시에 돌린다. 사용자의 말: "국경 긋는 것 처럼 범위를 그으면 안되나?" lint hook이 범위 밖의 오류로 막지 않게 하는 방법은 Design에서 정한다. 범위를 긋기 어려운 일(같은 파일을 여러 에이전트가 고쳐야 하는 일)은 차례로 맡긴다. worktree는 쓰지 않는다.
 - **hc가 없을 때:** Claude Code의 Agent 도구로 같은 방식(위임 기본, 단계, 검증, 여러 안)을 따른다.
 - **ai-sdlc:** Claude Code용 `ai-sdlc` 스킬의 Build, Test, Deploy에 orchestration으로 나눠 맡기라는 줄을 더한다. Codex용에는 넣지 않는다. 사용자의 말: "codex에는 넣지 않는다."
+- **스킬을 읽게 하는 hook (Test 중 추가):** 고친 description으로 나눠 맡겨야 하는 요청을 다섯 번 보냈더니 한 번은 스킬을 읽지 않고 직접 고쳤다. 스킬을 읽을지는 모델이 판단하기 때문이다. `harness init`이 orchestration과 함께 Claude Code의 UserPromptSubmit hook을 만들어, 요청마다 작은 일이 아니면 orchestration을 먼저 읽으라는 줄을 넣는다. lint hook을 켜지 않아도 만든다. 대상에 `.claude/settings.json`이 이미 있으면 건드리지 않고 안내한다. 사용자의 답(2026-11-29): "이번에 hook까지 더함", "orchestration과 함께 항상", "건드리지 않고 안내".
+- **기각이 되풀이될 때 (Test 중 추가):** 같은 결과를 두 번 고친 뒤에도 검증자가 기각하면 부모는 더 고치게 하지 않고, 남은 기각의 근거를 사용자에게 보고해 정하게 한다. 부모가 기각을 스스로 물리지 않는다. 사용자의 답(2026-11-29): "두 번이면 사용자에게".
 - **ai-sdlc의 작은 일:** orchestration이 직접 하는 작은 일에는 ai-sdlc도 적용하지 않는다. 단계, 승인, 산출물 없이 바로 한다. Claude Code용과 Codex용 모두다. 사용자의 말(Design 중, 2026-11-29): "ai-sdlc도 작은 일에 대해선 적용하지 않도록 수정좀"
 
 **성공 기준:**
@@ -34,7 +36,9 @@ orchestration 스킬을 읽은 Claude Code가 dynamic workflow처럼 하위 에�
 - hc 터미널 밖(`$HC_TERMINAL_ID` 없음)의 Claude Code는 첫째 기준과 같은 요청에 Agent 도구로 셋 이상을 동시에 맡긴다. 확인: 세션 기록.
 - Claude Code용 `ai-sdlc`(이 저장소와 대상의 `.claude/skills/ai-sdlc/`)의 Build, Test, Deploy에 orchestration을 가리키는 줄이 있고, Codex용(`.agents/skills/ai-sdlc/`)에는 없다. 확인: 빈 폴더에서 `harness init`을 실행한 뒤 두 폴더를 비교하는 자동 테스트, 코드 검토.
 - `harness init`을 실행한 연습용 저장소에서 한 줄 고치기를 요청하면, Claude Code와 Codex 모두 `intent.md`나 `plan.md`를 만들지 않고 계획 승인을 묻지 않고 고친 뒤 확인 명령의 출력으로 알린다. 확인: 세션 기록. 두 ai-sdlc 모두에 작은 일의 절이 있다: 자동 테스트.
-- 지금까지의 동작(`harness init`의 설치와 출력, hc 안내, R31)은 그대로다. 확인: `pnpm test`.
+- hook을 둔 연습용 저장소에서, 세션 3의 첫 시도처럼 스킬을 읽지 않았던 요청을 다섯 번 새 세션으로 보내면 다섯 번 모두 orchestration을 읽고 시작한다. hc가 띄운 하위 Claude Code(`HARNESS_SUBAGENT` 있음)에는 그 줄이 들어가지 않는다. 확인: 세션 기록, hook 명령을 직접 돌리는 자동 테스트.
+- 같은 결과가 두 번 고친 뒤에도 기각되면 부모가 사용자에게 묻는다는 규칙이 orchestration 8.1에 있다. 확인: 코드 검토.
+- 지금까지의 동작(`harness init`의 설치와 출력, hc 안내, R31)은 그대로다. 다만 `.claude/settings.json`은 lint hook을 켜지 않아도 만든다. 확인: `pnpm test`.
 
 ## Affected users and systems
 - 쓰는 사람: `harness init`을 실행하는 본인. 스킬을 읽는 것은 대상 프로젝트의 Claude Code이고, `ai-sdlc`는 Codex도 읽는다.
