@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { run } from '../src/cli.ts';
-import { lintScript } from '../src/lint.ts';
+import { CLAUDE_SETTINGS, CLAUDE_SETTINGS_HINT, HINT_COMMAND_JSON, lintScript } from '../src/lint.ts';
 import {
   capture,
   fakeHcPath,
@@ -18,6 +18,7 @@ import {
   isolateGit,
   realOrchestrationDir,
   repoRoot,
+  specBlockAfter,
   tmpDir,
 } from './helpers.ts';
 
@@ -33,9 +34,11 @@ const HELP = `${USAGE}
 
   init    현재 폴더에 ai-sdlc 스킬, orchestration 스킬, docs 뼈대, AGENTS.md를 만든다.
           ai-sdlc는 Claude Code용 .claude/skills/와 Codex용 .agents/skills/에 함께 넣고,
-          orchestration은 Claude Code용 .claude/skills/에만 넣는다.
-          스킬 파일은 항상 최신으로 덮어쓴다. 이미 있는 docs와 AGENTS.md, harness가 설치하지 않은
-          .claude/skills/orchestration/은 건드리지 않는다.
+          orchestration은 Claude Code용 .claude/skills/에만 넣고, 요청마다 그 스킬을 먼저 읽게 하는
+          hook을 .claude/settings.json에 넣는다.
+          스킬 파일은 항상 최신으로 덮어쓴다(하드 링크인 파일은 건너뛴다).
+          이미 있는 docs와 AGENTS.md, harness가 설치하지 않은 .claude/skills/orchestration/,
+          harness가 만들지 않은 .claude/settings.json은 건드리지 않는다.
           터미널에서는 lint를 hook으로 강제할지 묻는다.
 
   --lint                  묻지 않고 lint hook을 만든다. lint 명령은 package.json의 lint 스크립트에서 찾는다.
@@ -133,8 +136,10 @@ const NOT_ASKED =
   'lint hook을 만들지 않았습니다. 묻지 않고 만들려면 harness init --lint 나 harness init --lint-command "<명령>" 을 실행하세요.';
 const TRUST =
   'lint hook: Claude Code는 이 폴더의 작업 공간 신뢰를 수락해야, Codex는 이 프로젝트를 신뢰하고 /hooks에서 hook을 신뢰해야 돕니다.';
+const ORCHESTRATION_TRUST = 'orchestration hook: Claude Code는 이 폴더의 작업 공간 신뢰를 수락해야 돕니다.';
+const HINT_MISSING = `.claude/settings.json이 이미 있어 orchestration hook을 넣지 않았습니다. 그 파일의 "hooks" 객체(없으면 만들어서)에 "UserPromptSubmit" 배열이 없으면 만들고, 그 배열에 다음 항목을 더하세요: { "hooks": [{ "type": "command", "command": ${HINT_COMMAND_JSON} }] }`;
 const NEXT = '다음: AGENTS.md의 <TODO>에 실제 명령을 적고, Claude Code에서 /ai-sdlc, Codex에서 $ai-sdlc 를 실행하세요.';
-const CREATED = `  created    .claude/skills/ai-sdlc/SKILL.md
+const BASE = `  created    .claude/skills/ai-sdlc/SKILL.md
   created    .claude/skills/ai-sdlc/templates.md
   created    .agents/skills/ai-sdlc/SKILL.md
   created    .agents/skills/ai-sdlc/templates.md
@@ -144,13 +149,17 @@ const CREATED = `  created    .claude/skills/ai-sdlc/SKILL.md
   created    docs/archive/.gitkeep
   created    AGENTS.md
 `;
+const CREATED = `${BASE}  created    .claude/settings.json
+`;
 const IGNORED =
   'scripts/lint.sh가 이미 있어 --lint-command의 명령을 쓰지 않았습니다. 명령을 바꾸려면 scripts/lint.sh를 고치세요.';
 const GIT_HOOK_MISSING =
   'git pre-commit을 만들지 않았습니다. 기존 hook에 sh scripts/lint.sh 를 더하면 커밋할 때도 lint를 돕니다.';
 const HC_MISSING =
   'hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.';
-const LINT_FILES = ['scripts/lint.sh', '.claude/settings.json', '.codex/hooks.json', '.git/hooks/pre-commit'];
+const LINT_FILES = ['scripts/lint.sh', '.codex/hooks.json', '.git/hooks/pre-commit'];
+
+const settingsIn = (target: string) => fs.readFileSync(path.join(target, '.claude/settings.json'), 'utf8');
 
 function lintFilesIn(target: string): string[] {
   return LINT_FILES.filter((file) => fs.existsSync(path.join(target, file)));
@@ -179,8 +188,10 @@ test('R5: 첫 실행과 두 번째 실행의 출력이 spec의 예시와 같다'
   created    docs/specs/.gitkeep
   created    docs/archive/.gitkeep
   created    AGENTS.md
+  created    .claude/settings.json
 
 다음: AGENTS.md의 <TODO>에 실제 명령을 적고, Claude Code에서 /ai-sdlc, Codex에서 $ai-sdlc 를 실행하세요.
+${ORCHESTRATION_TRUST}
 `,
   });
 
@@ -200,6 +211,7 @@ test('R5: 첫 실행과 두 번째 실행의 출력이 spec의 예시와 같다'
   skipped    docs/specs/ (이미 있음)
   skipped    docs/archive/ (이미 있음)
   skipped    AGENTS.md (이미 있음)
+  unchanged  .claude/settings.json
 `,
   });
 });
@@ -243,6 +255,40 @@ test('templates.md에 STATUS 양식이 없으면 아무것도 쓰지 않고 1로
   assert.equal(result.code, 1);
   assert.equal(result.stderr, '오류: templates.md에서 "## docs/STATUS.md" 절을 찾지 못했습니다.\n');
   assert.deepEqual(fs.readdirSync(target), []);
+});
+
+test('R32: 원본의 claude-code 표시가 짝이 맞지 않으면 아무것도 쓰지 않고 오류를 쓰고 1로 끝난다', async (t) => {
+  const source = fakeSource(t);
+  fs.writeFileSync(path.join(source, 'SKILL.md'), '# skill\n<!-- claude-code -->\n');
+  const target = tmpDir(t, 'target');
+
+  const result = await runInit(target, source);
+
+  assert.equal(result.code, 1);
+  assert.equal(result.stderr, '오류: 원본 SKILL.md의 claude-code 표시가 짝이 맞지 않습니다.\n');
+  assert.deepEqual(fs.readdirSync(target), []);
+});
+
+test('R32: Codex용 ai-sdlc가 Claude Code용 폴더의 링크면 한 줄로 건너뛰고 0으로 끝난다', async (t) => {
+  const target = tmpDir(t, 'target');
+  const source = fakeSource(t);
+  const content = '# skill\n<!-- claude-code -->\nClaude Code용\n<!-- /claude-code -->\n';
+  fs.writeFileSync(path.join(source, 'SKILL.md'), content);
+  fs.mkdirSync(path.join(target, '.agents/skills'), { recursive: true });
+  fs.symlinkSync('../../.claude/skills/ai-sdlc', path.join(target, '.agents/skills/ai-sdlc'));
+
+  const result = await runInit(target, source);
+
+  const example = specBlockAfter('### Claude Code용과 Codex용 ai-sdlc가 같은 폴더인 경우 (R32)');
+  assert.deepEqual(result, {
+    code: 0,
+    stderr: '',
+    stdout: example
+      .replace('$ harness init < /dev/null\n', '')
+      .replace('/Users/me/some-project', target)
+      .replace('$ echo $?\n0\n', ''),
+  });
+  assert.equal(fs.readFileSync(path.join(target, '.claude/skills/ai-sdlc/SKILL.md'), 'utf8'), content);
 });
 
 test('bin: 임시 폴더에서 init을 실행하면 실제 스킬이 설치된다', async (t) => {
@@ -293,11 +339,14 @@ test('R31: 직접 만든 orchestration 스킬이 있으면 건드리지 않고 s
   created    docs/specs/.gitkeep
   created    docs/archive/.gitkeep
   created    AGENTS.md
+  created    .claude/settings.json
 
 ${NEXT}
+${ORCHESTRATION_TRUST}
 ${NOT_ASKED}
 `,
   });
+  assert.equal(settingsIn(target), CLAUDE_SETTINGS_HINT);
   assert.equal(fs.readFileSync(own, 'utf8'), '---\nname: orchestration\ndescription: 내가 만든 스킬\n---\n');
 });
 
@@ -399,7 +448,7 @@ test('R13, R23: 터미널에서 y와 빈 답이면 기본 명령으로 lint hook
     stderr: '',
     stdout: `${ASK}lint 명령 [pnpm run lint]: harness init: ${target}
 
-${CREATED}  created    scripts/lint.sh
+${BASE}  created    scripts/lint.sh
   created    .git/hooks/pre-commit
   created    .claude/settings.json
   created    .codex/hooks.json
@@ -428,9 +477,10 @@ test('R13: n, 빈 답, 입력 끝이면 lint hook을 만들지 않고 안내도 
     assert.deepEqual(await runInit(target, fakeSource(t), { input, tty: true }), {
       code: 0,
       stderr: '',
-      stdout: `${ASK}${ended}harness init: ${target}\n\n${CREATED}\n${NEXT}\n`,
+      stdout: `${ASK}${ended}harness init: ${target}\n\n${CREATED}\n${NEXT}\n${ORCHESTRATION_TRUST}\n`,
     });
     assert.deepEqual(lintFilesIn(target), [], JSON.stringify(input));
+    assert.equal(settingsIn(target), CLAUDE_SETTINGS_HINT, JSON.stringify(input));
   }
 });
 
@@ -467,6 +517,7 @@ test('R14: 기본값이 없으면 직접 입력한 명령을 쓰고, 빈 답이�
 
 ${CREATED}
 ${NEXT}
+${ORCHESTRATION_TRUST}
 lint 명령을 입력하지 않아 lint hook을 만들지 않았습니다.
 `,
   });
@@ -530,7 +581,8 @@ test('R15, R20: scripts/lint.sh가 있으면 기본값이 없어도 --lint가 0�
   assert.ok(result.stdout.includes('  skipped    scripts/lint.sh (이미 있음)\n'), result.stdout);
   assert.ok(result.stdout.endsWith(`${TRUST}\n${IGNORED}\n`), result.stdout);
   assert.equal(fs.readFileSync(path.join(target, 'scripts/lint.sh'), 'utf8'), 'mine\n');
-  assert.deepEqual(lintFilesIn(target), ['scripts/lint.sh', '.claude/settings.json', '.codex/hooks.json']);
+  assert.deepEqual(lintFilesIn(target), ['scripts/lint.sh', '.codex/hooks.json']);
+  assert.equal(settingsIn(target), CLAUDE_SETTINGS);
 
   const again = await runInit(target, fakeSource(t), { argv: ['init', '--lint'] });
   assert.equal(again.code, 0);
@@ -557,7 +609,7 @@ test('R16: 터미널이 아니고 옵션도 없으면 만들지 않고 --lint를
   assert.deepEqual(await runInit(target, fakeSource(t), { input: 'y\n' }), {
     code: 0,
     stderr: '',
-    stdout: `harness init: ${target}\n\n${CREATED}\n${NEXT}\n${NOT_ASKED}\n`,
+    stdout: `harness init: ${target}\n\n${CREATED}\n${NEXT}\n${ORCHESTRATION_TRUST}\n${NOT_ASKED}\n`,
   });
   assert.deepEqual(lintFilesIn(target), []);
 });
@@ -571,6 +623,191 @@ test('R23: hook 파일을 하나도 만들지 않았으면 신뢰 안내가 없�
 
   assert.ok(!result.stdout.includes(TRUST), result.stdout);
 });
+
+test('R35, R23: lint 없이 만든 뒤 lint를 켜면 .claude/settings.json을 두 hook으로 고치고 신뢰 안내를 쓴다', async (t) => {
+  const target = tmpDir(t, 'target');
+  const source = fakeSource(t);
+  await runInit(target, source);
+  assert.equal(settingsIn(target), CLAUDE_SETTINGS_HINT);
+
+  const result = await runInit(target, source, { argv: ['init', '--lint-command', 'true'] });
+
+  assert.ok(result.stdout.includes('  updated    .claude/settings.json\n'), result.stdout);
+  assert.ok(result.stdout.endsWith(`${TRUST}\n`), result.stdout);
+  assert.equal(settingsIn(target), CLAUDE_SETTINGS);
+});
+
+test('R7: 하드 링크인 스킬과 설정의 갱신을 건너뛰고 나머지를 마친다', async (t) => {
+  const target = tmpDir(t, 'target');
+  const outside = tmpDirWithSettings(t, CLAUDE_SETTINGS_HINT);
+  const skill = path.join(outside, 'SKILL.md');
+  fs.writeFileSync(skill, '이전 스킬\n');
+  fs.mkdirSync(path.join(target, '.claude/skills/ai-sdlc'), { recursive: true });
+  fs.linkSync(skill, path.join(target, '.claude/skills/ai-sdlc/SKILL.md'));
+  fs.linkSync(path.join(outside, '.claude/settings.json'), path.join(target, '.claude/settings.json'));
+
+  const result = await runInit(target, fakeSource(t), { argv: ['init', '--lint-command', 'true'] });
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.deepEqual(
+    result.stdout.split('\n').filter((line) => line.endsWith(' (하드 링크)')),
+    specBlockAfter('### 갱신할 파일이 하드 링크인 경우 (R7)').trimEnd().split('\n'),
+  );
+  assert.ok(result.stdout.includes('  created    .codex/hooks.json\n'), result.stdout);
+});
+
+test('R7, R35: 권한 000인 스킬과 설정의 하드 링크를 읽지 않고 건너뛴다', async (t) => {
+  if (process.getuid?.() === 0) {
+    t.skip('root는 읽기 권한이 없어도 읽을 수 있다');
+    return;
+  }
+  const target = tmpDir(t, 'target');
+  const outside = tmpDirWithSettings(t, CLAUDE_SETTINGS_HINT);
+  const skill = path.join(target, '.claude/skills/ai-sdlc/SKILL.md');
+  const outsideSkill = path.join(outside, 'SKILL.md');
+  const settings = path.join(target, '.claude/settings.json');
+  fs.writeFileSync(outsideSkill, '이전 스킬\n');
+  fs.mkdirSync(path.dirname(skill), { recursive: true });
+  fs.linkSync(outsideSkill, skill);
+  fs.linkSync(path.join(outside, '.claude/settings.json'), settings);
+  const source = fakeSource(t);
+  const options = { argv: ['init', '--lint-command', 'true'] };
+
+  try {
+    for (const file of [skill, settings]) {
+      fs.chmodSync(file, 0o000);
+      assert.throws(() => fs.readFileSync(file), { code: 'EACCES' });
+    }
+    const result = await runInit(target, source, options);
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    assert.ok(result.stdout.includes('  skipped    .claude/skills/ai-sdlc/SKILL.md (하드 링크)\n'), result.stdout);
+    assert.ok(result.stdout.includes('  skipped    .claude/settings.json (하드 링크)\n'), result.stdout);
+    assert.ok(result.stdout.includes('  created    .codex/hooks.json\n'), result.stdout);
+    assert.ok(!result.stdout.includes(HINT_MISSING), result.stdout);
+
+    fs.unlinkSync(outsideSkill);
+    const singleLink = await runInit(target, source, options);
+    assert.equal(singleLink.code, 1);
+    assert.match(singleLink.stderr, /^쓰지 못했습니다: \.claude\/skills\/ai-sdlc\/SKILL\.md \(EACCES:/);
+  } finally {
+    fs.chmodSync(skill, 0o600);
+    fs.chmodSync(settings, 0o600);
+  }
+});
+
+test('R23: lint hook 파일 중 .claude/settings.json만 updated여도 lint hook 신뢰 안내를 쓴다', async (t) => {
+  const target = gitRepo(t, 'repo');
+  const source = fakeSource(t);
+  const first = await runInit(target, source, { argv: ['init', '--lint-command', 'true'] });
+  assert.equal(first.code, 0, first.stderr);
+  fs.writeFileSync(path.join(target, '.claude/settings.json'), CLAUDE_SETTINGS_HINT);
+
+  const result = await runInit(target, source);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(result.stdout.match(/^ {2}(?:created|updated) .*$/gm), ['  updated    .claude/settings.json']);
+  assert.ok(result.stdout.endsWith(`${TRUST}\n`), result.stdout);
+  assert.equal(settingsIn(target), CLAUDE_SETTINGS);
+});
+
+test('R35: harness가 만들지 않은 .claude/settings.json은 건드리지 않고, hook 명령이 없을 때만 더할 조각을 알린다', async (t) => {
+  const lintOnly =
+    '{\n  "hooks": {\n    "Stop": [\n      {\n        "hooks": [\n          { "type": "command", "command": "sh \\"$CLAUDE_PROJECT_DIR/scripts/lint.sh\\"" }\n        ]\n      }\n    ]\n  }\n}\n';
+  const withHint = `{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":${HINT_COMMAND_JSON}}]}]}}\n`;
+  const withOwnHook = '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"echo 사용자 hook"}]}]}}\n';
+  for (const [content, noted] of [
+    ['{}\n', true],
+    [lintOnly, true],
+    [withOwnHook, true],
+    [withHint, false],
+  ] as const) {
+    const target = gitRepo(t, 'repo');
+    fs.writeFileSync(path.join(target, '.git/hooks/pre-commit'), '#!/bin/sh\nexit 0\n');
+    fs.mkdirSync(path.join(target, '.claude'));
+    fs.writeFileSync(path.join(target, '.claude/settings.json'), content);
+
+    const withLint = await runInit(target, fakeSource(t), { argv: ['init', '--lint-command', 'true'] });
+    const withoutLint = await runInit(tmpDirWithSettings(t, content), fakeSource(t));
+
+    assert.ok(withLint.stdout.includes('  skipped    .claude/settings.json (이미 있음)\n'), withLint.stdout);
+    const hint = noted ? `${HINT_MISSING}\n` : '';
+    assert.ok(withLint.stdout.endsWith(`${TRUST}\n${GIT_HOOK_MISSING}\n${hint}`), withLint.stdout);
+    assert.ok(withoutLint.stdout.endsWith(`${NEXT}\n${hint}${NOT_ASKED}\n`), withoutLint.stdout);
+    assert.equal(settingsIn(target), content);
+  }
+});
+
+test('R35: .claude/settings.json을 읽지 못하면 이미 있음과 더할 조각을 알리고 0으로 끝난다', async (t) => {
+  if (process.getuid?.() === 0) {
+    t.skip('root는 읽기 권한이 없어도 읽을 수 있다');
+    return;
+  }
+  const target = tmpDirWithSettings(t, CLAUDE_SETTINGS_HINT);
+  const file = path.join(target, '.claude/settings.json');
+  fs.chmodSync(file, 0o000);
+  try {
+    assert.throws(() => settingsIn(target), { code: 'EACCES' });
+    const result = await runInit(target, fakeSource(t), { argv: ['init', '--lint-command', 'true'] });
+    assert.equal(result.code, 0);
+    assert.equal(result.stderr, '');
+    assert.ok(result.stdout.includes('  skipped    .claude/settings.json (이미 있음)\n'), result.stdout);
+    assert.ok(result.stdout.endsWith(`${HINT_MISSING}\n`), result.stdout);
+    assert.ok(fs.existsSync(path.join(target, '.codex/hooks.json')));
+  } finally {
+    fs.chmodSync(file, 0o600);
+  }
+  assert.equal(settingsIn(target), CLAUDE_SETTINGS_HINT);
+});
+
+test('R35: ACL 때문에 설정의 링크 수를 확인하거나 갱신용으로 열지 못해도 나머지를 마친다', async (t) => {
+  if (process.platform !== 'darwin' || process.getuid?.() === 0) {
+    t.skip('이 테스트에는 ACL로 파일 접근을 막을 수 있는 macOS 일반 계정이 필요하다');
+    return;
+  }
+  const source = fakeSource(t);
+  const cases = [
+    ['링크 수 확인', 'everyone deny read,readattr', (file: string) => fs.lstatSync(file, { throwIfNoEntry: false })],
+    ['갱신용 열기', 'everyone deny write', (file: string) => fs.closeSync(fs.openSync(file, 'r+'))],
+  ] as const;
+  for (const [name, acl, probe] of cases) {
+    await t.test(name, async (subtest) => {
+      const target = tmpDirWithSettings(subtest, CLAUDE_SETTINGS_HINT);
+      const file = path.join(target, '.claude/settings.json');
+      const fd = fs.openSync(file, 'r');
+      try {
+        const added = spawnSync('chmod', ['+a', acl, file], { encoding: 'utf8' });
+        if (added.status !== 0) {
+          subtest.skip('임시 파일에 macOS ACL을 적용할 수 없다');
+          return;
+        }
+        assert.throws(() => probe(file), { code: 'EACCES' });
+        const result = await runInit(target, source, { argv: ['init', '--lint-command', 'true'] });
+        assert.equal(result.code, 0, result.stderr);
+        assert.equal(result.stderr, '');
+        assert.ok(result.stdout.includes('  skipped    .claude/settings.json (이미 있음)\n'), result.stdout);
+        assert.ok(result.stdout.endsWith(`${HINT_MISSING}\n`), result.stdout);
+        assert.ok(fs.existsSync(path.join(target, '.codex/hooks.json')));
+        assert.equal(fs.readFileSync(fd, 'utf8'), CLAUDE_SETTINGS_HINT);
+      } finally {
+        fs.closeSync(fd);
+      }
+    });
+  }
+});
+
+test('R35: 더할 조각 안내는 spec의 예시와 같다', () => {
+  assert.ok(specBlockAfter('`.claude/settings.json`이 harness가 만든 것이 아니거나 읽지 못한 경우(R35)').endsWith(`${HINT_MISSING}\n`));
+});
+
+function tmpDirWithSettings(t: Parameters<typeof tmpDir>[0], content: string): string {
+  const target = tmpDir(t, 'target');
+  fs.mkdirSync(path.join(target, '.claude'));
+  fs.writeFileSync(path.join(target, '.claude/settings.json'), content);
+  return target;
+}
 
 test('R26: git 저장소의 하위 폴더면 묻지 않고 lint hook을 만들지 않는다', async (t) => {
   for (const options of [
@@ -590,6 +827,7 @@ test('R26: git 저장소의 하위 폴더면 묻지 않고 lint hook을 만들�
 
 ${CREATED}
 ${NEXT}
+${ORCHESTRATION_TRUST}
 lint hook을 만들지 않았습니다. 대상이 git 저장소의 최상위 폴더가 아닙니다(${repo}).
 `,
     });
@@ -657,7 +895,7 @@ test('R28: PATH에 실행할 수 있는 hc가 없으면 안내를 맨 뒤에 쓰
     const target = tmpDir(t, 'target');
     assert.deepEqual(
       await runInit(target, source, { pathEnv }),
-      { code: 0, stderr: '', stdout: `harness init: ${target}\n\n${CREATED}\n${NEXT}\n${NOT_ASKED}\n${HC_MISSING}\n` },
+      { code: 0, stderr: '', stdout: `harness init: ${target}\n\n${CREATED}\n${NEXT}\n${ORCHESTRATION_TRUST}\n${NOT_ASKED}\n${HC_MISSING}\n` },
       pathEnv,
     );
   }

@@ -5,9 +5,11 @@
 산출물은 docs/ 에 둔다.
 
 ## 스킬
-스킬을 만들거나 고칠 때는 Claude Code용 `.claude/skills/<이름>/`과 Codex용 `.agents/skills/<이름>/`에 같은 내용으로 둘 다 둔다.
+스킬을 만들거나 고칠 때는 Claude Code용 `.claude/skills/<이름>/`과 Codex용 `.agents/skills/<이름>/`에 둘 다 둔다.
 
-`harness init`이 복사하는 원본은 `.claude/skills/ai-sdlc/`와 `.claude/skills/orchestration/`이다. `.agents/skills/` 아래의 같은 이름 폴더는 그 사본이고, 원본과 내용이 다르면 `pnpm test`가 실패한다. orchestration은 대상 프로젝트에 Claude Code용(`.claude/skills/`)으로만 설치한다.
+`harness init`이 복사하는 원본은 `.claude/skills/ai-sdlc/`와 `.claude/skills/orchestration/`이다. `.agents/skills/` 아래의 같은 이름 폴더는 그 사본이다. orchestration 사본이 원본과 다르거나, ai-sdlc 사본이 아래처럼 블록을 뺀 원본과 다르면 `pnpm test`가 실패한다. orchestration은 대상 프로젝트에 Claude Code용(`.claude/skills/`)으로만 설치한다.
+
+ai-sdlc에서 Claude Code에만 해당하는 문구는 줄 전체가 `<!-- claude-code -->`인 줄과 `<!-- /claude-code -->`인 줄 사이에 쓴다. `.agents/skills/ai-sdlc/`는 원본에서 이 블록을 뺀 사본이다. 원본을 고친 뒤 이 저장소에서 `harness init`을 실행하면 사본이 맞춰진다. orchestration의 사본은 원본과 같은 내용으로 직접 복사한다.
 
 ## 명령
 | 목적 | 명령 |

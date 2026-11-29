@@ -12,12 +12,17 @@ export const HOOKS_PATH_NOTE = 'core.hooksPath가 설정돼 있음';
 const COMMAND_PLACEHOLDER = '<lint 명령>';
 
 export const LINT_SCRIPT_TEMPLATE = `#!/bin/sh
+[ -n "\${HARNESS_SUBAGENT:-}" ] && exit 0
 cd "$(dirname "$0")/.." || exit 2
 harness_lint() {
   ${COMMAND_PLACEHOLDER}
 }
-if output=$(harness_lint 2>&1); then
-  exit 0
+output=$(harness_lint 2>&1)
+code=$?
+[ "$code" -eq 0 ] && exit 0
+if [ "$code" -eq 126 ] || [ "$code" -eq 127 ]; then
+  printf 'lint 명령을 실행하지 못해 검사하지 못했습니다(종료 코드 %s). PATH에 명령이 있고 실행할 수 있는지 확인하세요.\\n%s\\n' "$code" "$output" >&2
+  exit 1
 fi
 printf 'lint가 실패했습니다. 아래 오류를 고치세요.\\n%s\\n' "$output" >&2
 exit 2
@@ -29,15 +34,40 @@ script="$(git rev-parse --show-toplevel)/scripts/lint.sh"
 exec sh "$script"
 `;
 
-export const CLAUDE_SETTINGS = `{
-  "hooks": {
-    "Stop": [
+export const HINT_LINE =
+  '질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면, 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오.';
+
+export const HINT_COMMAND = `[ -n "\${HARNESS_SUBAGENT:-}" ] || echo '${HINT_LINE}'`;
+
+export const HINT_COMMAND_JSON = JSON.stringify(HINT_COMMAND);
+
+const HINT_HOOK = `    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": ${HINT_COMMAND_JSON} }
+        ]
+      }
+    ]`;
+
+const STOP_HOOK = `    "Stop": [
       {
         "hooks": [
           { "type": "command", "command": "sh \\"$CLAUDE_PROJECT_DIR/scripts/lint.sh\\"" }
         ]
       }
-    ]
+    ]`;
+
+export const CLAUDE_SETTINGS_HINT = `{
+  "hooks": {
+${HINT_HOOK}
+  }
+}
+`;
+
+export const CLAUDE_SETTINGS = `{
+  "hooks": {
+${HINT_HOOK},
+${STOP_HOOK}
   }
 }
 `;

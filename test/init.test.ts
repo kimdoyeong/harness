@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import {
   CODEX_SKILL_DEST,
   hasHarnessMark,
   init,
   ORCHESTRATION_DEST,
   SKILL_DEST,
+  stripClaudeBlocks,
   WriteError,
   type InitResult,
 } from '../src/init.ts';
@@ -25,6 +26,18 @@ import {
 
 const skillResults = (results: InitResult[]) => results.filter((r) => r.path.startsWith(SKILL_DEST));
 
+const BLOCKED = '# skill\n\nbefore\n<!-- claude-code -->\nclaude only\n<!-- /claude-code -->\nafter\n\n<!-- claude-code -->\nmore\n\n<!-- /claude-code -->\nend\n';
+const STRIPPED = '# skill\n\nbefore\nafter\n\nend\n';
+
+function blockedSource(t: TestContext): string {
+  const source = fakeSource(t);
+  fs.writeFileSync(path.join(source, 'SKILL.md'), BLOCKED);
+  fs.writeFileSync(path.join(source, 'notes.txt'), BLOCKED);
+  return source;
+}
+
+const read = (dir: string, file: string) => fs.readFileSync(path.join(dir, file), 'utf8');
+
 test('R1: 빈 대상에 원본의 모든 스킬 파일을 같은 내용으로 만든다', (t) => {
   const source = fakeSource(t);
   fs.mkdirSync(path.join(source, 'nested'));
@@ -41,7 +54,137 @@ test('R1: 빈 대상에 원본의 모든 스킬 파일을 같은 내용으로 �
   ]);
 });
 
-test('R1: Codex용 .agents/skills에도 같은 파일을 만든다', (t) => {
+test('R1, R32: Claude Code용에는 원본 그대로, Codex용에는 .md의 Claude Code 블록만 빼고 만든다', (t) => {
+  const source = blockedSource(t);
+  const target = tmpDir(t, 'target');
+
+  init({ targetDir: target, skillSourceDir: source });
+
+  assert.deepEqual(hashes(path.join(target, SKILL_DEST)), hashes(source));
+  const codex = path.join(target, CODEX_SKILL_DEST);
+  assert.deepEqual(Object.keys(hashes(codex)).sort(), Object.keys(hashes(source)).sort());
+  assert.equal(read(codex, 'SKILL.md'), STRIPPED);
+  assert.equal(read(codex, 'notes.txt'), BLOCKED);
+  assert.equal(read(codex, 'templates.md'), read(source, 'templates.md'));
+});
+
+test('R32: CRLF 줄바꿈도 블록만 빼고 줄바꿈은 그대로 둔다', () => {
+  const crlf = (text: string) => text.replaceAll('\n', '\r\n');
+  assert.equal(stripClaudeBlocks('SKILL.md', Buffer.from(crlf(BLOCKED))).toString('utf8'), crlf(STRIPPED));
+});
+
+test('R32: 섞인 줄바꿈으로 된 블록만 빼고 나머지 바이트는 그대로 설치한다', (t) => {
+  const source = fakeSource(t);
+  const target = tmpDir(t, 'target');
+  const before = Buffer.from('before\xff\r\n', 'latin1');
+  const block = Buffer.from('<!-- claude-code -->\rclaude only\n<!-- /claude-code -->\r', 'latin1');
+  const after = Buffer.from('after\x80\rend\xfe', 'latin1');
+  const original = Buffer.concat([before, block, after]);
+  fs.writeFileSync(path.join(source, 'SKILL.md'), original);
+
+  init({ targetDir: target, skillSourceDir: source });
+
+  assert.deepEqual(fs.readFileSync(path.join(target, SKILL_DEST, 'SKILL.md')), original);
+  assert.deepEqual(fs.readFileSync(path.join(target, CODEX_SKILL_DEST, 'SKILL.md')), Buffer.concat([before, after]));
+});
+
+test('R32: 표시가 없거나 줄 전체가 표시가 아니면 원본을 그대로 돌려준다', () => {
+  const plain = Buffer.from('# skill\n  <!-- claude-code -->\n<!-- claude-code --> 설명\n');
+  assert.equal(stripClaudeBlocks('SKILL.md', plain), plain);
+});
+
+const UNBALANCED: [string, string][] = [
+  ['닫히지 않음', '# skill\n<!-- claude-code -->\nclaude only\n'],
+  ['여는 줄 없이 닫음', '# skill\n<!-- /claude-code -->\n'],
+  ['블록 안에서 다시 엶', '<!-- claude-code -->\n<!-- claude-code -->\n<!-- /claude-code -->\n'],
+];
+
+for (const [name, content] of UNBALANCED) {
+  test(`R32: 표시의 짝이 맞지 않으면(${name}) 아무 파일도 쓰지 않고 오류로 끝난다`, (t) => {
+    const source = fakeSource(t);
+    fs.writeFileSync(path.join(source, 'SKILL.md'), content);
+    const target = tmpDir(t, 'target');
+
+    assert.throws(() => init({ targetDir: target, skillSourceDir: source }), {
+      message: '원본 SKILL.md의 claude-code 표시가 짝이 맞지 않습니다.',
+    });
+    assert.deepEqual(fs.readdirSync(target), []);
+  });
+}
+
+test('R4, R32: 다시 실행하면 Codex용은 unchanged이고, 대상에서 고친 Codex용은 블록을 뺀 내용으로 돌아온다', (t) => {
+  const source = blockedSource(t);
+  const target = tmpDir(t, 'target');
+  init({ targetDir: target, skillSourceDir: source });
+
+  const again = init({ targetDir: target, skillSourceDir: source });
+  assert.deepEqual(again.slice(0, 6).map((r) => r.status), Array(6).fill('unchanged'));
+
+  fs.writeFileSync(path.join(target, CODEX_SKILL_DEST, 'SKILL.md'), BLOCKED);
+  const fixed = init({ targetDir: target, skillSourceDir: source });
+  assert.deepEqual(fixed[3], { path: `${CODEX_SKILL_DEST}/SKILL.md`, status: 'updated' });
+  assert.equal(read(path.join(target, CODEX_SKILL_DEST), 'SKILL.md'), STRIPPED);
+});
+
+test('R8, R32: 원본을 품은 대상에 블록을 뺀 Codex용이 있으면 두 폴더 모두 unchanged다', (t) => {
+  const target = tmpDir(t, 'target');
+  const source = path.join(target, SKILL_DEST);
+  const codex = path.join(target, CODEX_SKILL_DEST);
+  for (const dir of [source, codex]) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'templates.md'), fs.readFileSync(path.join(realSkillDir, 'templates.md')));
+  }
+  fs.writeFileSync(path.join(source, 'SKILL.md'), BLOCKED);
+  fs.writeFileSync(path.join(codex, 'SKILL.md'), STRIPPED);
+  const before = { claude: hashes(source), codex: hashes(codex) };
+
+  const results = init({ targetDir: target, skillSourceDir: source });
+
+  assert.deepEqual({ claude: hashes(source), codex: hashes(codex) }, before);
+  assert.deepEqual(results.slice(0, 4).map((r) => r.status), Array(4).fill('unchanged'));
+});
+
+test('R32: Codex용의 상위 폴더가 Claude Code용을 가리키면 원본을 그대로 둔다', (t) => {
+  const target = tmpDir(t, 'target');
+  const source = path.join(target, SKILL_DEST);
+  fs.mkdirSync(source, { recursive: true });
+  fs.copyFileSync(path.join(realSkillDir, 'templates.md'), path.join(source, 'templates.md'));
+  fs.writeFileSync(path.join(source, 'SKILL.md'), BLOCKED);
+  fs.symlinkSync('.claude', path.join(target, '.agents'));
+  const before = hashes(source);
+
+  const results = init({ targetDir: target, skillSourceDir: source });
+
+  assert.deepEqual(hashes(source), before);
+  assert.deepEqual(results.filter((r) => r.path.startsWith(CODEX_SKILL_DEST)), [
+    { path: `${CODEX_SKILL_DEST}/`, status: 'skipped', note: 'Claude Code용과 같은 폴더' },
+  ]);
+  assert.equal(read(path.join(target, CODEX_SKILL_DEST), 'SKILL.md'), BLOCKED);
+  assert.ok(results.some((r) => r.path === 'AGENTS.md' && r.status === 'created'));
+});
+
+test('R32: Codex용 링크가 대소문자만 다른 경로를 가리켜도 Claude Code용을 보존한다', (t) => {
+  const target = tmpDir(t, 'target');
+  const claude = path.join(target, SKILL_DEST);
+  fs.mkdirSync(claude, { recursive: true });
+  if (!fs.existsSync(path.join(target, '.CLAUDE/skills/ai-sdlc'))) {
+    t.skip('이 파일 시스템은 경로의 대소문자를 구분한다');
+    return;
+  }
+  const source = blockedSource(t);
+  const codex = path.join(target, CODEX_SKILL_DEST);
+  fs.mkdirSync(path.dirname(codex), { recursive: true });
+  fs.symlinkSync('../../.CLAUDE/skills/ai-sdlc', codex);
+
+  const results = init({ targetDir: target, skillSourceDir: source });
+
+  assert.deepEqual(hashes(claude), hashes(source));
+  assert.deepEqual(results.filter((r) => r.path.startsWith(CODEX_SKILL_DEST)), [
+    { path: `${CODEX_SKILL_DEST}/`, status: 'skipped', note: 'Claude Code용과 같은 폴더' },
+  ]);
+});
+
+test('R1: 표시가 없는 원본이면 Codex용 .agents/skills에도 같은 파일을 만든다', (t) => {
   const source = fakeSource(t);
   const target = tmpDir(t, 'target');
 
@@ -66,8 +209,14 @@ test('R4: 대상에서 고친 Codex용 스킬 파일도 원본 내용으로 돌�
   assert.deepEqual(results.slice(0, 4).map((r) => r.status), ['unchanged', 'unchanged', 'updated', 'unchanged']);
 });
 
-test('R12: 이 저장소의 Claude용 스킬과 Codex용 스킬은 내용이 같다', () => {
-  assert.deepEqual(hashes(path.join(repoRoot, CODEX_SKILL_DEST)), hashes(realSkillDir));
+test('R12: 이 저장소의 Codex용 ai-sdlc는 원본에서 Claude Code 블록을 뺀 것과 같다', () => {
+  const codex = path.join(repoRoot, CODEX_SKILL_DEST);
+  const files = Object.keys(hashes(realSkillDir)).sort();
+  assert.deepEqual(Object.keys(hashes(codex)).sort(), files);
+  for (const file of files) {
+    const expected = stripClaudeBlocks(file, fs.readFileSync(path.join(realSkillDir, file)));
+    assert.deepEqual(fs.readFileSync(path.join(codex, file)), expected, file);
+  }
 });
 
 test('R1: 실제 저장소의 스킬 폴더를 원본으로 써도 같다', (t) => {
@@ -78,6 +227,7 @@ test('R1: 실제 저장소의 스킬 폴더를 원본으로 써도 같다', (t) 
   const copied = hashes(path.join(target, SKILL_DEST));
   assert.deepEqual(copied, hashes(realSkillDir));
   assert.deepEqual(Object.keys(copied).sort(), ['SKILL.md', 'templates.md']);
+  assert.deepEqual(hashes(path.join(target, CODEX_SKILL_DEST)), hashes(path.join(repoRoot, CODEX_SKILL_DEST)));
 });
 
 test('R4: 대상에서 고친 스킬 파일은 원본 내용으로 돌아온다', (t) => {
@@ -251,6 +401,25 @@ for (const [name, arrange] of NOT_OURS_CASES) {
   });
 }
 
+test('R7, R31: orchestration의 SKILL.md가 하드 링크면 표식을 읽지 않고 폴더의 갱신도 건너뛴다', (t) => {
+  const target = tmpDir(t, 'target');
+  const outside = path.join(tmpDir(t, 'outside'), 'SKILL.md');
+  const dest = path.join(target, ORCHESTRATION_DEST);
+  const orchestration = fakeOrchestration(t);
+  fs.writeFileSync(path.join(orchestration, 'extra.md'), '새 파일\n');
+  fs.writeFileSync(outside, FAKE_ORCHESTRATION);
+  fs.mkdirSync(dest, { recursive: true });
+  fs.linkSync(outside, path.join(dest, 'SKILL.md'));
+
+  const results = init({ targetDir: target, skillSourceDir: fakeSource(t), orchestrationSourceDir: orchestration });
+
+  assert.deepEqual(results.filter((r) => r.path.startsWith(ORCHESTRATION_DEST)), [
+    { path: `${ORCHESTRATION_DEST}/SKILL.md`, status: 'skipped', note: '하드 링크' },
+  ]);
+  assert.deepEqual(fs.readdirSync(dest), ['SKILL.md']);
+  assert.ok(results.some((r) => r.path === 'AGENTS.md' && r.status === 'created'));
+});
+
 test('R31: 표식은 CRLF 줄바꿈이나 파일 끝에서 닫히는 frontmatter에서도 찾는다', (t) => {
   for (const content of [
     '---\r\nname: orchestration\r\nmetadata:\r\n  installed-by: harness\r\n---\r\n# mine\r\n',
@@ -301,6 +470,7 @@ test('R2, R3: 빈 대상에 docs 뼈대와 AGENTS.md를 만든다', (t) => {
     { path: 'docs/specs/.gitkeep', status: 'created' },
     { path: 'docs/archive/.gitkeep', status: 'created' },
     { path: 'AGENTS.md', status: 'created' },
+    { path: '.claude/settings.json', status: 'created' },
   ]);
 });
 
@@ -364,7 +534,7 @@ test('R4: 다시 실행해도 docs와 AGENTS.md는 내용과 수정 시각이 �
   assert.deepEqual(snapshot(), before);
   assert.deepEqual(
     results.slice(4).map((r) => r.status),
-    ['skipped', 'skipped', 'skipped', 'skipped'],
+    ['skipped', 'skipped', 'skipped', 'skipped', 'unchanged'],
   );
 });
 
@@ -377,6 +547,44 @@ test('R7: 결과의 모든 경로가 대상 폴더 아래다', (t) => {
   for (const { path: rel } of results) {
     assert.ok(!path.relative(target, path.resolve(target, rel)).startsWith('..'), rel);
   }
+});
+
+test('R7: 하드 링크된 스킬 파일의 갱신을 건너뛰고 두 경로를 보존한다', (t) => {
+  const source = fakeSource(t);
+  const target = tmpDir(t, 'target');
+  const outside = path.join(tmpDir(t, 'outside'), 'SKILL.md');
+  const file = path.join(target, SKILL_DEST, 'SKILL.md');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(outside, '이전 스킬\n');
+  fs.chmodSync(outside, 0o751);
+  fs.linkSync(outside, file);
+
+  const results = init({ targetDir: target, skillSourceDir: source });
+
+  assert.deepEqual(skillResults(results)[0], { path: `${SKILL_DEST}/SKILL.md`, status: 'skipped', note: '하드 링크' });
+  assert.equal(fs.readFileSync(file, 'utf8'), '이전 스킬\n');
+  const stat = fs.statSync(file, { bigint: true });
+  assert.equal(stat.mode & 0o777n, 0o751n);
+  assert.equal(stat.ino, fs.statSync(outside, { bigint: true }).ino);
+  assert.equal(stat.nlink, 2n);
+  assert.equal(fs.readFileSync(outside, 'utf8'), '이전 스킬\n');
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(), ['SKILL.md', 'templates.md']);
+});
+
+test('R7: 하드 링크가 없는 스킬 파일은 갱신한 뒤에도 아이노드가 같다', (t) => {
+  const source = fakeSource(t);
+  const target = tmpDir(t, 'target');
+  const file = path.join(target, SKILL_DEST, 'SKILL.md');
+  const content = read(source, 'SKILL.md');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${content}\n대상에 더한 내용\n`);
+  const before = fs.statSync(file, { bigint: true });
+
+  const results = init({ targetDir: target, skillSourceDir: source });
+
+  assert.deepEqual(skillResults(results)[0], { path: `${SKILL_DEST}/SKILL.md`, status: 'updated' });
+  assert.equal(fs.readFileSync(file, 'utf8'), content);
+  assert.equal(fs.statSync(file, { bigint: true }).ino, before.ino);
 });
 
 test('R7: 대상 안의 심볼릭 링크가 밖을 가리키면 쓰지 않는다', (t) => {
