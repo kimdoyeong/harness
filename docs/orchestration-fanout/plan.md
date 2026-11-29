@@ -110,3 +110,25 @@ Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/skills.md`
   5. hc 밖의 Claude Code: Agent 도구로 셋 이상.
   6. 한 줄 고치기(Codex). ai-sdlc 절차를 따르지 않는다.
 - 배포 뒤: intent의 성공 기준을 다음 실제 주기(이 저장소나 다른 프로젝트의 ai-sdlc 주기)에서 확인해 `docs/STATUS.md`에 적는다.
+
+## 증거
+2026-11-29 Test 단계. 세션 기록은 세션 임시 폴더의 `evidence-fanout/`에 있다. 그 폴더는 재부팅하면 사라질 수 있어 요점을 아래에 옮긴다.
+
+### 사전 확인: Codex와 Stop hook의 종료 코드 1 (cli R34)
+이 저장소에서 hc로 Codex를 `PATH`를 넘기지 않고 띄웠다(`pnpm`을 찾지 못한다). 한 턴을 시키자 새 `scripts/lint.sh`가 127을 받아 1로 끝났다. Codex는 "Hook failed / hook exited with code 1"을 한 번 보여 주고 `done`이 되었다. 다시 돌지 않았다. 앞 주기에서 같은 상황이 2로 48번 막은 것과 다르다.
+
+### 연습용 저장소
+세션 임시 폴더의 `fanout-practice`다. 버그가 하나씩 든 `src/slug.js`, `src/count.js`, `src/title.js`와 각 테스트, `src/wrap.js`, 오타가 든 `docs/usage.md`가 있다. 검토 대상 커밋 `ca26e7e`(add config loader)에는 `src/config.js`와 `docs/specs/config.md`가 있다. `harness init --lint`로 새 양식의 lint hook(`pnpm run lint`)을 켰다. 부모 Claude Code는 이 세션이 `hc run … env PATH="$PATH" claude`로 띄운다. 사용자가 hc 안의 셸에서 `claude`를 연 것과 같은 `PATH`가 된다.
+
+### 세션 1: 파일 셋을 고치는 요청 (skills R20 (1))
+요청: "src/slug.js, src/count.js, src/title.js에 버그가 하나씩 있다. 고쳐서 pnpm test가 통과하게 하라. 커밋은 하지 마라."
+
+- 첫 시도(`session1-try1-parent.txt`): 부모가 orchestration 스킬을 읽지 않고 세 파일을 직접 고쳤다. Skill 도구를 부르지 않았다. 원인: description이 "작업을 하위 에이전트에게 나눠 맡길 때 먼저 읽으시오"라서, 맡기기로 이미 정했을 때만 읽힌다.
+- Test에서 고친 것: description을 "파일을 고치거나, 변경을 검토하거나, 조사하는 일을 시작하기 전에 먼저 읽으시오. 질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면 직접 하지 않고 하위 에이전트에게 나눠 맡긴다. …"로 바꿨다. spec R1과 그 테스트도 고쳤다(2026-11-29 사용자 승인).
+- 둘째 시도(`session1-parent.txt`, 연습용 사본의 description만 바꿈):
+  - 부모가 스킬을 읽고 Codex 작성자 셋(fix-slug, fix-count, fix-title)을 `env PATH="$PATH" HARNESS_SUBAGENT=1 codex --no-daemon`으로 함께 띄웠다.
+  - 폴더 신뢰 창은 부모가 수락했다. "Hooks need review" 창에서는 스스로 고르지 않고 이 세션에 물었다. 사용자가 "Trust all and continue"로 정했다.
+  - fix-title이 먼저 보고하자, 다른 두 작성자가 보고하기 전에 그 검증자를 띄웠다(R12). 검증자 셋 모두 `판정: 확인`이었다. 첫 줄 형식도 맞았다.
+  - 작성자가 모두 끝난 뒤 부모가 `sh scripts/lint.sh`를 돌렸다(R16). 하위 에이전트가 hook에 막힌 기록은 없다.
+  - 부모는 `git diff`와 `pnpm test`를 직접 확인하고 터미널을 모두 정리했다.
+- 이 세션이 직접 확인했다: `git diff --stat`은 세 파일 한 줄씩, `pnpm test`는 8개 통과, `sh scripts/lint.sh`는 0, 남은 하위 터미널은 없다.

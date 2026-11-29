@@ -30,6 +30,8 @@ test('skills R1: orchestration 스킬의 frontmatter에 폴더와 같은 이름�
   assert.equal(fields.name, path.basename(ORCHESTRATION));
   assert.match(fields.description ?? '', /[가-힣]/);
   assert.match(fields.description ?? '', /hc/);
+  assert.match(fields.description ?? '', /시작하기 전에 먼저 읽으시오/);
+  assert.match(fields.description ?? '', /작은 일/);
 });
 
 test('skills R1, cli R31: orchestration 원본의 frontmatter에 harness 표식이 있다', () => {
