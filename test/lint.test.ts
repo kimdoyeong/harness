@@ -15,18 +15,26 @@ import {
 import { fakeSource, gitIn, gitRepo, isolateGit, specBlockAfter, tmpDir } from './helpers.ts';
 
 isolateGit();
+delete process.env.HARNESS_SUBAGENT;
 
 const GUIDE = 'lint가 실패했습니다. 아래 오류를 고치세요.\n';
+const cannotRun = (code: number) =>
+  `lint 명령을 실행하지 못해 검사하지 못했습니다(종료 코드 ${code}). PATH에 명령이 있는지 확인하세요.\n`;
 
 const lintResults = (results: InitResult[]) => results.slice(8);
 
-function runLintScript(t: TestContext, command: string) {
+function runLintScript(t: TestContext, command: string, env: NodeJS.ProcessEnv = {}) {
   const target = tmpDir(t, 'script');
   fs.mkdirSync(path.join(target, 'scripts'));
   fs.mkdirSync(path.join(target, 'sub'));
   fs.writeFileSync(path.join(target, 'marker'), '');
+  fs.writeFileSync(path.join(target, 'noexec'), '#!/bin/sh\n');
   fs.writeFileSync(path.join(target, 'scripts/lint.sh'), lintScript(command));
-  return spawnSync('sh', ['../scripts/lint.sh'], { cwd: path.join(target, 'sub'), encoding: 'utf8' });
+  return spawnSync('sh', ['../scripts/lint.sh'], {
+    cwd: path.join(target, 'sub'),
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+  });
 }
 
 const outcome = (r: ReturnType<typeof spawnSync>) => ({ status: r.status, stdout: r.stdout, stderr: r.stderr });
@@ -69,6 +77,34 @@ test('R17: 괄호로 시작하거나 주석으로 끝나는 명령도 그대로 
     stderr: `${GUIDE}hi\n`,
   });
   assert.equal(runLintScript(t, 'false # 주석').status, 2);
+});
+
+test('R33: HARNESS_SUBAGENT가 비어 있지 않으면 lint 명령을 돌리지 않고 아무것도 출력하지 않고 0으로 끝난다', (t) => {
+  assert.deepEqual(outcome(runLintScript(t, 'echo ran; false', { HARNESS_SUBAGENT: '1' })), {
+    status: 0,
+    stdout: '',
+    stderr: '',
+  });
+  assert.deepEqual(outcome(runLintScript(t, 'echo ran; false', { HARNESS_SUBAGENT: '' })), {
+    status: 2,
+    stdout: '',
+    stderr: `${GUIDE}ran\n`,
+  });
+});
+
+test('R34: lint 명령을 찾지 못하면(127) 막지 않고 안내와 출력을 쓰고 1로 끝난다', (t) => {
+  const result = runLintScript(t, '없는-명령-xyz');
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.ok(result.stderr.startsWith(cannotRun(127)), result.stderr);
+  assert.match(result.stderr, /없는-명령-xyz/);
+});
+
+test('R34: lint 명령을 실행할 수 없으면(126) 막지 않고 안내와 출력을 쓰고 1로 끝난다', (t) => {
+  const result = runLintScript(t, './noexec');
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.ok(result.stderr.startsWith(cannotRun(126)), result.stderr);
 });
 
 test('R19: 만드는 파일의 내용은 spec에 적힌 그대로다', () => {
