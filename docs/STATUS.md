@@ -12,7 +12,7 @@
 
 ## 배포 전 확인
 - `pnpm test`: 108개 통과, 0개 실패. `src/` 줄 커버리지 99.71%. 머지한 `main`에서도 같다.
-- 증거는 모두 `docs/orchestration-skill/plan.md`의 "증거"와 "Deploy 검토" 절에 있다.
+- 증거는 모두 `docs/archive/orchestration-skill-plan-2026-11-29.md`의 "증거"와 "Deploy 검토" 절에 있다.
   - 실제 세션(skills R11) 셋: (1) Codex 두 개, (2) `codex`가 없을 때 Claude Code 두 개, (3) hc 터미널 밖에서 Agent 도구. 셋 모두 통과했다.
   - 구현 맥락을 모르는 하위 에이전트(Codex) 점검: 네 흐름 모두 spec과 같았다. 헷갈리는 문구 4개 중 이번 변경인 hc 안내만 고쳤다.
   - `/code-review`: 중요 4개, 사소 6개를 모두 고쳤다. 같은 이름 스킬 덮어쓰기, lint hook과 동시 위임, 셸 변수, 보고 줄의 따옴표다.
@@ -47,7 +47,7 @@
 - **BOM이 붙은 `package.json`에서는 기본 명령을 찾지 못한다.** 재현: UTF-8 BOM으로 시작하고 `scripts.lint`가 있는 `package.json`에서 `harness init --lint`를 실행하면 "lint 스크립트를 찾지 못했습니다"가 나온다.
 
 ## 성공 기준
-`docs/orchestration-skill/intent.md`의 성공 기준과 지금까지의 결과다.
+`docs/archive/orchestration-skill-intent-2026-11-29.md`의 성공 기준과 지금까지의 결과다.
 
 | 성공 기준 | 결과 |
 |---|---|

@@ -1,5 +1,5 @@
 # Spec: skills
-Author: Doyeong Kim. Status: approved (2026-11-29). Intent: `docs/orchestration-skill/intent.md` (approved 2026-11-29).
+Author: Doyeong Kim. Status: approved (2026-11-29). Intent: `docs/archive/orchestration-skill-intent-2026-11-29.md` (approved 2026-11-29).
 Mockup: 없음. 화면이 없는 스킬 문서라서 아래 "화면과 인터페이스"에 위임 흐름의 명령 예시를 적는다.
 
 이 영역은 harness가 대상 프로젝트에 설치하는 스킬의 **내용**이다. 설치하는 방법은 `docs/specs/cli.md`에 있다. 지금은 orchestration 스킬만 적는다. ai-sdlc 스킬의 요구사항은 아직 이 spec에 없다.
@@ -10,7 +10,7 @@ Mockup: 없음. 화면이 없는 스킬 문서라서 아래 "화면과 인터페
 없음. `orchestration-skill` 주기(2026-11-29)의 우려 사항 1~6은 결정되어 아래로 옮겼다.
 
 ## 결정 사항
-2026-11-29 intent 인터뷰에서 사용자가 고른 것(`docs/orchestration-skill/intent.md`).
+2026-11-29 intent 인터뷰에서 사용자가 고른 것(`docs/archive/orchestration-skill-intent-2026-11-29.md`).
 
 - orchestration은 작업을 하위 에이전트에게 나눠 맡기는 범용 절차다. 이번에 `ai-sdlc`를 고치지 않는다.
 - 하위 에이전트는 Codex를 먼저 쓰고, Codex를 쓸 수 없으면 Claude Code를 띄운다. 사용자의 말: "codex 우선."
@@ -26,7 +26,7 @@ Mockup: 없음. 화면이 없는 스킬 문서라서 아래 "화면과 인터페
 5. **hc 사용법:** 스킬에는 R6~R10의 흐름에 쓰는 명령만 적고, 그 밖의 것(다른 컴퓨터, 템플릿, 서버, 오류 코드)은 `hc --skill`을 읽으라고 가리킨다. 버린 안: 위임할 때마다 `hc --skill`(약 300줄)을 먼저 읽게 하기.
 6. **언제 띄우는가:** 부모가 필요하다고 판단하면 사용자에게 묻지 않고 띄우고, 띄운 뒤에 몇 개를 어떤 에이전트로, 각각 무슨 범위로 띄웠는지 알린다. 동시에 띄우는 수의 상한은 두지 않는다. 버린 안: 사용자가 요청하거나 승인했을 때만 띄우기.
 
-2026-11-29 Test 단계에서 고친 것(`docs/orchestration-skill/plan.md`의 "증거"). 같은 날 사용자가 결정했다.
+2026-11-29 Test 단계에서 고친 것(`docs/archive/orchestration-skill-plan-2026-11-29.md`의 "증거"). 같은 날 사용자가 결정했다.
 
 - R6: 준비 대기를 `--timeout 30`으로 하고, `timeout`으로 끝나면 화면을 읽어 시작 창이면 R7을 따른다. 이유: Codex의 시작 창(폴더 신뢰, "Hooks need review")이 떠 있는 동안 hc 상태가 비어 있어, `hc wait`가 `blocked`가 아니라 시간 초과로 끝났다. 실제 세션 (1)의 부모는 60초씩 두 번 기다렸다.
 - R7: "Hooks need review" 창을 사용자에게 묻는 창으로 이름을 적었다. 폴더 신뢰 창이 아니므로 결정 3의 "부모가 수락"에 들지 않는다. 버린 안: 부모가 "Continue without trusting"이나 "Trust all and continue"를 스스로 고르기.

@@ -1,5 +1,5 @@
 # Spec: cli
-Author: Doyeong Kim. Status: approved (2026-11-29). Intent: `docs/orchestration-skill/intent.md` (approved 2026-11-29). 이전 주기: `docs/archive/lint-hook-option-intent-2026-11-29.md` (approved 2026-11-27), `docs/archive/scaffold-cli-intent-2026-11-27.md` (approved 2026-11-25).
+Author: Doyeong Kim. Status: approved (2026-11-29). Intent: `docs/archive/orchestration-skill-intent-2026-11-29.md` (approved 2026-11-29). 이전 주기: `docs/archive/lint-hook-option-intent-2026-11-29.md` (approved 2026-11-27), `docs/archive/scaffold-cli-intent-2026-11-27.md` (approved 2026-11-25).
 Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에 입력과 출력의 예시를 적는다.
 
 ## 우려 사항
