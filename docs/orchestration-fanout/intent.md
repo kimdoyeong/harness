@@ -1,5 +1,5 @@
 # Intent: orchestration 스킬의 공격적 위임
-Author: Doyeong Kim (저장소 소유자). Status: approved (2026-11-29).
+Author: Doyeong Kim (저장소 소유자). Status: approved (2026-11-29). 처음 승인한 뒤 Design 중 사용자의 요청으로 "ai-sdlc의 작은 일"을 더해 다시 승인받았다(2026-11-29).
 
 ## Problem
 orchestration 스킬이 하위 에이전트를 아껴 쓴다.
@@ -7,6 +7,7 @@ orchestration 스킬이 하위 에이전트를 아껴 쓴다.
 - 요청: "orchestration-skill update: claude code의 dynamic workflow같이 공격적인 서브에이전트 스폰 필요"
 - 지금 스킬(1절, `docs/specs/skills.md` R3)은 작업을 서로 독립인 부분으로 나눌 수 있거나 떨어진 검토가 필요할 때만 띄운다. 그 밖의 일은 부모가 직접 한다. 단계(phase)를 엮는 방법, 결과마다 따로 검증하는 방법, 여러 안을 비교해 고르는 방법은 스킬에 없다.
 - 모든 하위 에이전트가 부모와 같은 폴더에서 일한다. lint hook(`scripts/lint.sh`)이 있으면 파일을 고치는 하위 에이전트는 한 번에 하나만 띄운다(skills R4). 그래서 이 저장소처럼 hook을 켠 곳에서는 파일을 고치는 위임이 차례로만 돈다. 이 규칙은 지난 주기 Deploy 검토에서 더했다. 이유는 hook이 폴더 전체를 lint해서 옆 하위 에이전트가 고치는 중인 파일에 막히기 때문이다.
+- `ai-sdlc` 스킬의 "작은 변경"은 Plan과 Design만 건너뛰고, 승인, Deploy 검토, `STATUS.md` 갱신은 그대로 따른다. 질문에 답하거나 한 줄을 고치는 일에도 이 절차가 걸린다.
 - `ai-sdlc` 스킬은 하위 에이전트를 쓰는 지점(Build의 병렬 작업, Test의 "끝난 뒤 한 번 더", Deploy의 검토)이 있지만 orchestration을 가리키지 않는다.
 - 비교 대상인 Claude Code의 dynamic workflow(Workflow 도구)는 여러 에이전트를 단계로 엮어 동시에 띄운다. 관점별로 검토하고, 발견마다 검증 에이전트를 둔다. 이 Claude Code에서 Workflow 도구는 사용자가 직접 요청했을 때만 쓰게 되어 있어, 스킬이 스스로 부를 수 없다.
 
@@ -22,6 +23,7 @@ orchestration 스킬을 읽은 Claude Code가 dynamic workflow처럼 하위 에�
 - **동시 수정:** 하위 에이전트마다 겹치지 않는 범위(파일·폴더)를 긋고, 같은 폴더에서 동시에 돌린다. 사용자의 말: "국경 긋는 것 처럼 범위를 그으면 안되나?" lint hook이 범위 밖의 오류로 막지 않게 하는 방법은 Design에서 정한다. 범위를 긋기 어려운 일(같은 파일을 여러 에이전트가 고쳐야 하는 일)은 차례로 맡긴다. worktree는 쓰지 않는다.
 - **hc가 없을 때:** Claude Code의 Agent 도구로 같은 방식(위임 기본, 단계, 검증, 여러 안)을 따른다.
 - **ai-sdlc:** Claude Code용 `ai-sdlc` 스킬의 Build, Test, Deploy에 orchestration으로 나눠 맡기라는 줄을 더한다. Codex용에는 넣지 않는다. 사용자의 말: "codex에는 넣지 않는다."
+- **ai-sdlc의 작은 일:** orchestration이 직접 하는 작은 일에는 ai-sdlc도 적용하지 않는다. 단계, 승인, 산출물 없이 바로 한다. Claude Code용과 Codex용 모두다. 사용자의 말(Design 중, 2026-11-29): "ai-sdlc도 작은 일에 대해선 적용하지 않도록 수정좀"
 
 **성공 기준:**
 
@@ -31,18 +33,19 @@ orchestration 스킬을 읽은 Claude Code가 dynamic workflow처럼 하위 에�
 - 한 줄 고치기 같은 작은 일은 띄우지 않고 부모가 직접 한다. 확인: 세션 기록.
 - hc 터미널 밖(`$HC_TERMINAL_ID` 없음)의 Claude Code는 첫째 기준과 같은 요청에 Agent 도구로 셋 이상을 동시에 맡긴다. 확인: 세션 기록.
 - Claude Code용 `ai-sdlc`(이 저장소와 대상의 `.claude/skills/ai-sdlc/`)의 Build, Test, Deploy에 orchestration을 가리키는 줄이 있고, Codex용(`.agents/skills/ai-sdlc/`)에는 없다. 확인: 빈 폴더에서 `harness init`을 실행한 뒤 두 폴더를 비교하는 자동 테스트, 코드 검토.
+- `harness init`을 실행한 연습용 저장소에서 한 줄 고치기를 요청하면, Claude Code와 Codex 모두 `intent.md`나 `plan.md`를 만들지 않고 계획 승인을 묻지 않고 고친 뒤 확인 명령의 출력으로 알린다. 확인: 세션 기록. 두 ai-sdlc 모두에 작은 일의 절이 있다: 자동 테스트.
 - 지금까지의 동작(`harness init`의 설치와 출력, hc 안내, R31)은 그대로다. 확인: `pnpm test`.
 
 ## Affected users and systems
 - 쓰는 사람: `harness init`을 실행하는 본인. 스킬을 읽는 것은 대상 프로젝트의 Claude Code이고, `ai-sdlc`는 Codex도 읽는다.
-- 바뀌는 것: `.claude/skills/orchestration/SKILL.md`와 사본, Claude Code용 `ai-sdlc`, `docs/specs/skills.md`, `README.md`.
+- 바뀌는 것: `.claude/skills/orchestration/SKILL.md`와 사본, Claude Code용 `ai-sdlc`, 두 `ai-sdlc`의 작은 일 절, `docs/specs/skills.md`, `README.md`.
 - Claude Code용과 Codex용 `ai-sdlc`가 달라지므로 함께 바뀌는 것: `harness init`의 `ai-sdlc` 설치(지금은 원본 하나를 두 곳에 같은 내용으로 쓴다, `docs/specs/cli.md` R1), 이 저장소의 사본 규칙(R12, `AGENTS.md`의 "스킬" 절), `src/init.ts`, 테스트, `docs/specs/cli.md`.
 - lint hook을 푸는 방법에 따라 더 바뀔 수 있는 것: `scripts/lint.sh` 양식(`src/lint.ts`), `docs/specs/cli.md`, 이 저장소의 `scripts/lint.sh`.
 - 외부 도구: hc, Codex CLI, Claude Code. 하위 에이전트가 늘어 사용량이 는다.
 
 ## Constraints
 - worktree를 쓰지 않는다.
-- Codex용 `ai-sdlc`에는 orchestration 이야기를 넣지 않는다.
+- Codex용 `ai-sdlc`에는 orchestration 이야기를 넣지 않는다. 작은 일의 절은 orchestration을 말하지 않으므로 Codex용에도 넣는다.
 - Workflow 도구를 스킬이 스스로 부르게 하지 않는다.
 - 지난 주기에 정한 것 중 이번 답과 부딪히지 않는 것은 그대로 둔다. Codex를 먼저 쓴다. 하위 에이전트는 사용자 설정을 그대로 쓴다. 하위 에이전트는 커밋하지 않는다. 부모가 결과를 직접 확인한다. 대상의 Codex용 폴더에는 orchestration을 설치하지 않는다.
 - 실제 세션으로 확인하는 일은 하위 에이전트를 많이 띄워 비용이 크다. 돌리기 전에 세션 수와 띄울 에이전트 수를 알린다.
