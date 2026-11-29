@@ -136,33 +136,90 @@ function assertInsideTarget(realTargetDir: string, rel: string): string {
 
 const EXECUTABLE = 0o755;
 
-function write(realTargetDir: string, rel: string, data: string | Buffer, executable = false): void {
-  onTarget(rel, () => {
-    const dest = assertInsideTarget(realTargetDir, rel);
-    if (fs.lstatSync(dest, { throwIfNoEntry: false })?.isSymbolicLink()) {
-      throw new WriteError(rel, '심볼릭 링크라서 덮어쓰지 않습니다');
+function hardLinkSkip(rel: string, stat: fs.Stats | undefined): InitResult | null {
+  if (stat?.isFile() && stat.nlink >= 2) {
+    return { path: rel, status: 'skipped', note: '하드 링크' };
+  }
+  return null;
+}
+
+function settingsAccessFailure(rel: string, error: unknown): InitResult {
+  if (rel === CLAUDE_SETTINGS_FILE && !(error instanceof WriteError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') {
+    return { path: rel, status: 'skipped', note: EXISTS_NOTE, hintMissing: true };
+  }
+  throw error;
+}
+
+function write(realTargetDir: string, rel: string, data: string | Buffer, executable = false): InitResult {
+  return onTarget(rel, () => {
+    let dest: string;
+    let fd: number | undefined;
+    try {
+      dest = assertInsideTarget(realTargetDir, rel);
+      const stat = fs.lstatSync(dest, { throwIfNoEntry: false });
+      if (stat?.isSymbolicLink()) {
+        throw new WriteError(rel, '심볼릭 링크라서 덮어쓰지 않습니다');
+      }
+      const hardLink = hardLinkSkip(rel, stat);
+      if (hardLink) return hardLink;
+      if (stat !== undefined) fd = fs.openSync(dest, fs.constants.O_WRONLY | fs.constants.O_NOFOLLOW);
+    } catch (error) {
+      return settingsAccessFailure(rel, error);
     }
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, data);
-    if (executable) fs.chmodSync(dest, EXECUTABLE);
+    if (fd === undefined) {
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, data, { flag: 'wx' });
+      if (executable) fs.chmodSync(dest, EXECUTABLE);
+      return { path: rel, status: 'created' };
+    }
+
+    try {
+      const openedHardLink = hardLinkSkip(rel, fs.fstatSync(fd));
+      if (openedHardLink) return openedHardLink;
+      fs.ftruncateSync(fd, 0);
+      fs.writeFileSync(fd, data);
+      if (executable) fs.fchmodSync(fd, EXECUTABLE);
+    } finally {
+      fs.closeSync(fd);
+    }
+    return { path: rel, status: 'updated' };
   });
 }
 
 function syncSkill({ realTargetDir, dest, skill, results }: Step & { dest: string; skill: SourceFile[] }): void {
   for (const { file, data: source } of skill) {
     const rel = `${dest}/${file}`;
-    const current = onTarget(rel, () => readIfExists(path.join(realTargetDir, rel)));
+    const targetFile = path.join(realTargetDir, rel);
+    const hardLink = onTarget(rel, () => hardLinkSkip(rel, fs.lstatSync(targetFile, { throwIfNoEntry: false })));
+    if (hardLink) {
+      results.push(hardLink);
+      continue;
+    }
+    const current = onTarget(rel, () => readIfExists(targetFile));
 
-    if (current === null) {
-      write(realTargetDir, rel, source);
-      results.push({ path: rel, status: 'created' });
-    } else if (current.equals(source)) {
+    if (current?.equals(source)) {
       results.push({ path: rel, status: 'unchanged' });
     } else {
-      write(realTargetDir, rel, source);
-      results.push({ path: rel, status: 'updated' });
+      results.push(write(realTargetDir, rel, source));
     }
   }
+}
+
+function syncCodexSkill(step: Step & { skill: SourceFile[] }): void {
+  const { realTargetDir, results } = step;
+  const sameDirectory = onTarget(`${CODEX_SKILL_DEST}/`, () => {
+    const codexDir = path.join(realTargetDir, CODEX_SKILL_DEST);
+    const claudeDir = path.join(realTargetDir, SKILL_DEST);
+    const codexStat = fs.statSync(codexDir, { bigint: true, throwIfNoEntry: false });
+    if (!codexStat?.isDirectory()) return false;
+    const claudeStat = fs.statSync(claudeDir, { bigint: true, throwIfNoEntry: false });
+    return claudeStat?.isDirectory() === true && codexStat.dev === claudeStat.dev && codexStat.ino === claudeStat.ino;
+  });
+  if (sameDirectory) {
+    results.push({ path: `${CODEX_SKILL_DEST}/`, status: 'skipped', note: 'Claude Code용과 같은 폴더' });
+    return;
+  }
+  syncSkill({ ...step, dest: CODEX_SKILL_DEST });
 }
 
 export function stripClaudeBlocks(file: string, data: Buffer): Buffer {
@@ -171,8 +228,8 @@ export function stripClaudeBlocks(file: string, data: Buffer): Buffer {
   const kept: string[] = [];
   let inBlock = false;
   let found = false;
-  for (const line of data.toString('utf8').split(/(?<=\n)/)) {
-    const bare = line.replace(/\r?\n$/, '');
+  for (const line of data.toString('latin1').split(/(?<=\n)|(?<=\r)(?!\n)/)) {
+    const bare = line.replace(/(?:\r\n|[\r\n])$/, '');
     if (bare === CLAUDE_OPEN || bare === CLAUDE_CLOSE) {
       if ((bare === CLAUDE_OPEN) === inBlock) throw unbalanced();
       inBlock = !inBlock;
@@ -182,7 +239,7 @@ export function stripClaudeBlocks(file: string, data: Buffer): Buffer {
     }
   }
   if (inBlock) throw unbalanced();
-  return found ? Buffer.from(kept.join(''), 'utf8') : data;
+  return found ? Buffer.from(kept.join(''), 'latin1') : data;
 }
 
 export function hasHarnessMark(data: Buffer): boolean {
@@ -190,22 +247,24 @@ export function hasHarnessMark(data: Buffer): boolean {
   return match !== null && match[1].split(/\r?\n/).some((line) => line.trim() === HARNESS_MARK);
 }
 
-function isOursOrAbsent(dir: string): boolean {
+function ownSkillSkip(realTargetDir: string, dest: string): InitResult | null {
+  const dir = path.join(realTargetDir, dest);
   const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
-  if (stat === undefined) return true;
-  if (!stat.isDirectory()) return false;
+  if (stat === undefined) return null;
+  const notOurs: InitResult = { path: `${dest}/`, status: 'skipped', note: NOT_OURS_NOTE };
+  if (!stat.isDirectory()) return notOurs;
   const skillFile = path.join(dir, 'SKILL.md');
-  if (fs.lstatSync(skillFile, { throwIfNoEntry: false })?.isFile() !== true) return false;
-  return hasHarnessMark(fs.readFileSync(skillFile));
+  const skillStat = fs.lstatSync(skillFile, { throwIfNoEntry: false });
+  const hardLink = hardLinkSkip(`${dest}/SKILL.md`, skillStat);
+  if (hardLink) return hardLink;
+  return skillStat?.isFile() && hasHarnessMark(fs.readFileSync(skillFile)) ? null : notOurs;
 }
 
 function syncOwnSkill(step: Step & { dest: string; skill: SourceFile[] }): void {
   const { realTargetDir, dest, results } = step;
-  if (onTarget(`${dest}/`, () => isOursOrAbsent(path.join(realTargetDir, dest)))) {
-    syncSkill(step);
-    return;
-  }
-  results.push({ path: `${dest}/`, status: 'skipped', note: NOT_OURS_NOTE });
+  const skipped = onTarget(`${dest}/`, () => ownSkillSkip(realTargetDir, dest));
+  if (skipped) results.push(skipped);
+  else syncSkill(step);
 }
 
 function createOnce({
@@ -219,8 +278,7 @@ function createOnce({
     results.push({ path: rel, status: 'skipped', note: EXISTS_NOTE });
     return;
   }
-  write(realTargetDir, rel, data(), executable);
-  results.push({ path: rel, status: 'created' });
+  results.push(write(realTargetDir, rel, data(), executable));
 }
 
 function shownPath(realTargetDir: string, file: string): string {
@@ -251,20 +309,30 @@ function syncClaudeSettings({ realTargetDir, results, withLint }: Step & { withL
   const rel = CLAUDE_SETTINGS_FILE;
   const file = path.join(realTargetDir, rel);
   const wanted = withLint ? CLAUDE_SETTINGS : CLAUDE_SETTINGS_HINT;
-  const stat = onTarget(rel, () => fs.lstatSync(file, { throwIfNoEntry: false }));
-  if (stat === undefined) {
-    write(realTargetDir, rel, wanted);
-    results.push({ path: rel, status: 'created' });
+  let stat: fs.Stats | undefined;
+  let current: Buffer | null = null;
+  try {
+    stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    const hardLink = hardLinkSkip(rel, stat);
+    if (hardLink) {
+      results.push(hardLink);
+      return;
+    }
+    if (stat?.isFile()) current = fs.readFileSync(file);
+  } catch (error) {
+    results.push(onTarget(rel, () => settingsAccessFailure(rel, error)));
     return;
   }
-  const current = stat.isFile() ? onTarget(rel, () => fs.readFileSync(file)) : null;
+  if (stat === undefined) {
+    results.push(write(realTargetDir, rel, wanted));
+    return;
+  }
   if (current?.equals(Buffer.from(CLAUDE_SETTINGS)) || current?.equals(Buffer.from(wanted))) {
     results.push({ path: rel, status: 'unchanged' });
     return;
   }
   if (current?.equals(Buffer.from(CLAUDE_SETTINGS_HINT))) {
-    write(realTargetDir, rel, wanted);
-    results.push({ path: rel, status: 'updated' });
+    results.push(write(realTargetDir, rel, wanted));
     return;
   }
   const hintMissing = !(current?.toString('utf8').includes(HINT_COMMAND_JSON) ?? false);
@@ -296,8 +364,7 @@ function createDirOnce({ realTargetDir, rel, results }: Step & { rel: string }):
     results.push({ path: `${rel}/`, status: 'skipped', note: EXISTS_NOTE });
     return;
   }
-  write(realTargetDir, `${rel}/.gitkeep`, '');
-  results.push({ path: `${rel}/.gitkeep`, status: 'created' });
+  results.push(write(realTargetDir, `${rel}/.gitkeep`, ''));
 }
 
 export function init({ targetDir, skillSourceDir, orchestrationSourceDir, lint }: InitOptions): InitResult[] {
@@ -313,7 +380,7 @@ export function init({ targetDir, skillSourceDir, orchestrationSourceDir, lint }
 
   try {
     syncSkill({ realTargetDir, dest: SKILL_DEST, skill, results });
-    syncSkill({ realTargetDir, dest: CODEX_SKILL_DEST, skill: codexSkill, results });
+    syncCodexSkill({ realTargetDir, skill: codexSkill, results });
     if (orchestration) syncOwnSkill({ realTargetDir, dest: ORCHESTRATION_DEST, skill: orchestration, results });
     createOnce({ realTargetDir, rel: 'docs/STATUS.md', data: () => statusMd ?? '', results });
     createDirOnce({ realTargetDir, rel: 'docs/specs', results });

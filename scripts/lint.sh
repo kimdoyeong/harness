@@ -1,5 +1,5 @@
 #!/bin/sh
-[ -n "$HARNESS_SUBAGENT" ] && exit 0
+[ -n "${HARNESS_SUBAGENT:-}" ] && exit 0
 cd "$(dirname "$0")/.." || exit 2
 harness_lint() {
   pnpm run lint

@@ -12,7 +12,7 @@ export const HOOKS_PATH_NOTE = 'core.hooksPath가 설정돼 있음';
 const COMMAND_PLACEHOLDER = '<lint 명령>';
 
 export const LINT_SCRIPT_TEMPLATE = `#!/bin/sh
-[ -n "$HARNESS_SUBAGENT" ] && exit 0
+[ -n "\${HARNESS_SUBAGENT:-}" ] && exit 0
 cd "$(dirname "$0")/.." || exit 2
 harness_lint() {
   ${COMMAND_PLACEHOLDER}
@@ -37,7 +37,7 @@ exec sh "$script"
 export const HINT_LINE =
   '질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면, 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오.';
 
-export const HINT_COMMAND = `[ -n "$HARNESS_SUBAGENT" ] || echo '${HINT_LINE}'`;
+export const HINT_COMMAND = `[ -n "\${HARNESS_SUBAGENT:-}" ] || echo '${HINT_LINE}'`;
 
 export const HINT_COMMAND_JSON = JSON.stringify(HINT_COMMAND);
 

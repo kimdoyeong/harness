@@ -38,8 +38,9 @@ const HELP = `${USAGE_LINE}
           ai-sdlc는 Claude Code용 .claude/skills/와 Codex용 .agents/skills/에 함께 넣고,
           orchestration은 Claude Code용 .claude/skills/에만 넣고, 요청마다 그 스킬을 먼저 읽게 하는
           hook을 .claude/settings.json에 넣는다.
-          스킬 파일은 항상 최신으로 덮어쓴다. 이미 있는 docs와 AGENTS.md, harness가 설치하지 않은
-          .claude/skills/orchestration/, harness가 만들지 않은 .claude/settings.json은 건드리지 않는다.
+          스킬 파일은 항상 최신으로 덮어쓴다(하드 링크인 파일은 건너뛴다).
+          이미 있는 docs와 AGENTS.md, harness가 설치하지 않은 .claude/skills/orchestration/,
+          harness가 만들지 않은 .claude/settings.json은 건드리지 않는다.
           터미널에서는 lint를 hook으로 강제할지 묻는다.
 
   --lint                  묻지 않고 lint hook을 만든다. lint 명령은 package.json의 lint 스크립트에서 찾는다.
@@ -57,7 +58,7 @@ const TRUST_NOTE =
 
 const ORCHESTRATION_TRUST_NOTE = 'orchestration hook: Claude Code는 이 폴더의 작업 공간 신뢰를 수락해야 돕니다.';
 
-const HINT_MISSING_NOTE = `${CLAUDE_SETTINGS_FILE}이 이미 있어 orchestration hook을 넣지 않았습니다. 그 파일의 "hooks"(없으면 만들어서)에 다음을 더하세요: "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": ${HINT_COMMAND_JSON} }] }]`;
+const HINT_MISSING_NOTE = `${CLAUDE_SETTINGS_FILE}이 이미 있어 orchestration hook을 넣지 않았습니다. 그 파일의 "hooks" 객체(없으면 만들어서)에 "UserPromptSubmit" 배열이 없으면 만들고, 그 배열에 다음 항목을 더하세요: { "hooks": [{ "type": "command", "command": ${HINT_COMMAND_JSON} }] }`;
 
 const NOT_ASKED_NOTE =
   'lint hook을 만들지 않았습니다. 묻지 않고 만들려면 harness init --lint 나 harness init --lint-command "<명령>" 을 실행하세요.';

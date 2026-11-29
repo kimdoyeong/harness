@@ -34,7 +34,7 @@ function runLintScript(t: TestContext, command: string, env: NodeJS.ProcessEnv =
   fs.writeFileSync(path.join(target, 'marker'), '');
   fs.writeFileSync(path.join(target, 'noexec'), '#!/bin/sh\n');
   fs.writeFileSync(path.join(target, 'scripts/lint.sh'), lintScript(command));
-  return spawnSync('sh', ['../scripts/lint.sh'], {
+  return spawnSync('sh', ['-u', '../scripts/lint.sh'], {
     cwd: path.join(target, 'sub'),
     encoding: 'utf8',
     env: { ...process.env, ...env },
@@ -83,13 +83,18 @@ test('R17: 괄호로 시작하거나 주석으로 끝나는 명령도 그대로 
   assert.equal(runLintScript(t, 'false # 주석').status, 2);
 });
 
-test('R33: HARNESS_SUBAGENT가 비어 있지 않으면 lint 명령을 돌리지 않고 아무것도 출력하지 않고 0으로 끝난다', (t) => {
+test('R33: sh -u에서도 HARNESS_SUBAGENT가 비어 있지 않을 때만 lint를 건너뛴다', (t) => {
   assert.deepEqual(outcome(runLintScript(t, 'echo ran; false', { HARNESS_SUBAGENT: '1' })), {
     status: 0,
     stdout: '',
     stderr: '',
   });
   assert.deepEqual(outcome(runLintScript(t, 'echo ran; false', { HARNESS_SUBAGENT: '' })), {
+    status: 2,
+    stdout: '',
+    stderr: `${GUIDE}ran\n`,
+  });
+  assert.deepEqual(outcome(runLintScript(t, 'echo ran; false')), {
     status: 2,
     stdout: '',
     stderr: `${GUIDE}ran\n`,
@@ -299,6 +304,24 @@ test('R35: harness가 만든 내용이면 다시 실행해도 unchanged이고, l
   }
 });
 
+test('R7, R35: 하드 링크된 설정의 Stop hook 갱신을 건너뛰고 두 경로를 보존한다', (t) => {
+  const target = tmpDir(t, 'target');
+  const outside = path.join(tmpDir(t, 'outside'), 'settings.json');
+  const file = path.join(target, '.claude/settings.json');
+  fs.writeFileSync(outside, CLAUDE_SETTINGS_HINT);
+  fs.mkdirSync(path.join(target, '.claude'));
+  fs.linkSync(outside, file);
+
+  const results = init({ targetDir: target, skillSourceDir: fakeSource(t), lint: { command: 'true' } });
+
+  assert.deepEqual(settingsResult(results), { path: '.claude/settings.json', status: 'skipped', note: '하드 링크' });
+  assert.equal(readSettings(target), CLAUDE_SETTINGS_HINT);
+  assert.equal(fs.readFileSync(outside, 'utf8'), CLAUDE_SETTINGS_HINT);
+  const stat = fs.statSync(file, { bigint: true });
+  assert.equal(stat.ino, fs.statSync(outside, { bigint: true }).ino);
+  assert.equal(stat.nlink, 2n);
+});
+
 test('R35: harness가 만든 내용이 아니면 내용과 수정 시각이 그대로이고, hook 명령이 있는지 남긴다', (t) => {
   const source = fakeSource(t);
   const lintOnly = CLAUDE_SETTINGS.replace(/ {4}"UserPromptSubmit": \[[\s\S]*?\n {4}\],\n/, '');
@@ -334,13 +357,13 @@ test('R35: .claude/settings.json이 링크면 따라가 고치지 않는다', (t
   assert.equal(fs.readFileSync(outside, 'utf8'), CLAUDE_SETTINGS_HINT);
 });
 
-test('R36: orchestration hook 명령은 HARNESS_SUBAGENT가 비어 있지 않으면 아무것도 쓰지 않고, 아니면 hook 줄을 쓴다', () => {
+test('R36: sh -u에서도 HARNESS_SUBAGENT가 비어 있지 않을 때만 orchestration hook 출력을 생략한다', () => {
   for (const settings of [CLAUDE_SETTINGS_HINT, CLAUDE_SETTINGS]) {
     const parsed = JSON.parse(settings) as { hooks: { UserPromptSubmit: { hooks: { command: string }[] }[] } };
     assert.equal(parsed.hooks.UserPromptSubmit[0].hooks[0].command, HINT_COMMAND);
   }
   const runHook = (env: NodeJS.ProcessEnv) => {
-    const result = spawnSync('sh', ['-c', HINT_COMMAND], { encoding: 'utf8', env: { ...process.env, ...env } });
+    const result = spawnSync('sh', ['-uc', HINT_COMMAND], { encoding: 'utf8', env: { ...process.env, ...env } });
     return { status: result.status, stdout: result.stdout, stderr: result.stderr };
   };
   assert.deepEqual(runHook({ HARNESS_SUBAGENT: '1' }), { status: 0, stdout: '', stderr: '' });

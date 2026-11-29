@@ -90,7 +90,7 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 - R32를 더하고 R1, R4, R12를 고쳤다. Codex용 `.agents/skills/ai-sdlc/`에는 원본에서 Claude Code 블록(`<!-- claude-code -->`부터 `<!-- /claude-code -->`까지)을 뺀 내용을 쓴다. Claude Code용에는 표시째 원본 그대로 쓴다. 표시째 두는 이유: 대상이 이 저장소 자신일 때 원본이 바뀌지 않아야 한다(R8). 사용자의 말: "codex에는 넣지 않는다."
 - R33을 더했다. `scripts/lint.sh`는 `HARNESS_SUBAGENT`가 비어 있지 않으면 검사하지 않고 0으로 끝난다. orchestration의 부모가 하위 에이전트를 이 값으로 띄운다.
 - R34를 더했다. lint 명령이 126이나 127로 끝나면(명령을 찾지 못하거나 실행하지 못하면) 막지 않고, 안내와 출력을 stderr에 쓰고 1로 끝난다. 이유: hc가 띄운 Codex에서 `pnpm: command not found`가 lint 실패(2)로 보고되어 Stop hook이 끝없이 막았다. 결과: git `pre-commit`에서는 1도 커밋을 막는다. Claude Code는 1을 막지 않는 hook 오류로 다룬다. Codex가 1을 어떻게 다루는지는 Test에서 확인한다. 버린 안: 이미 한 번 막힌 뒤(`stop_hook_active`)에는 다시 막지 않기.
-- 이미 있는 `scripts/lint.sh`는 지금처럼 고치지 않는다(R20). 새 양식인지는 orchestration 스킬이 `HARNESS_SUBAGENT`가 있는지로 알아본다.
+- 이미 있는 `scripts/lint.sh`는 지금처럼 고치지 않는다(R20). 새 양식인지는 orchestration 스킬이 첫 검사 줄 `[ -n "${HARNESS_SUBAGENT:-}" ] && exit 0`이 있는지로 알아본다.
 
 2026-11-29 Test 단계에서 사용자가 결정한 것(`orchestration-fanout` 주기). 근거는 `docs/orchestration-fanout/plan.md`의 "Test에서 찾은 것"이다.
 
@@ -103,7 +103,24 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
   3. R31로 orchestration을 건너뛰어도 hook을 만든다. 버린 안: 그때는 만들지 않기.
   4. 이 저장소의 `.claude/settings.json`은 이 주기에 손으로 두 hook을 든 내용으로 바꾼다.
   5. lint hook 파일을 만들지 않고 `.claude/settings.json`만 만들거나 고친 실행의 신뢰 안내(R23).
-- Test에서 고친 것(같은 날 사용자 결정): R35의 안내를 "그 파일의 \"hooks\"(없으면 만들어서)에 다음을 더하세요"로 바꿨다. 이유: 구현 맥락을 모르는 하위 에이전트의 점검에서 `{}`처럼 `"hooks"`가 없는 파일에는 어디에 더할지 헷갈린다고 했다.
+- Test에서 고친 것(같은 날 사용자 결정). R35의 안내에 `"hooks"`가 없으면 만들라는 설명을 더했다. 구현 맥락을 모르는 하위 에이전트가 `{}`처럼 `"hooks"`가 없는 파일에는 어디에 더할지 헷갈린다고 했기 때문이다.
+
+2026-11-29 Deploy 검토에서 고친 것(`orchestration-fanout` 주기).
+
+- A. Codex용과 Claude Code용 `ai-sdlc`의 장치 번호와 아이노드 번호가 같으면 Codex용을 건너뛴다(R32). 대소문자를 구분하지 않는 파일 시스템에서는 대소문자만 다른 경로가 같은 폴더를 가리킬 수 있고, 링크를 따라 쓰면 Claude Code용 파일에서도 블록이 지워지기 때문이다.
+- B. 2026-11-29 사용자 결정으로 링크 수가 2 이상인 파일의 갱신을 건너뛴다(R7). 세 번째 검증에서 임시 파일로 교체한 대상 경로의 실행 금지 ACL과 확장 속성이 사라져 기각됐다. 건너뛰면 대상과 다른 링크의 내용, ACL, 확장 속성이 보존된다. 해당 파일은 사용자가 하드 링크를 끊고 다시 실행할 때까지 갱신되지 않는다.
+- 네 번째 검증에서 읽을 수 없는 하드 링크 스킬이 초기화를 멈추고 도움말에 하드 링크 예외가 빠져 기각됐다. 2026-11-29 사용자 결정에 따라 대상 파일을 읽기 전에 `lstat`으로 링크 수를 확인하고, 하드 링크면 건너뛴다는 설명을 도움말에 넣었다.
+- C. 기존 `.claude/settings.json`을 읽지 못하면 건너뛰고 hook을 더하는 방법을 알린다(R35). 읽기 권한 문제로 나머지 초기화까지 멈출 필요가 없기 때문이다.
+- 다섯 번째 검증에서 읽기와 속성 조회를 막는 macOS ACL 때문에 `.claude/settings.json`의 `lstat`이 실패해 초기화가 멈추고 Codex hook이 생성되지 않아 기각됐다. 2026-11-29 사용자 결정에 따라 파일이 없다는 `ENOENT`를 제외한 `lstat`, 열기, 읽기 실패는 `skipped`(이미 있음)와 R35 안내를 출력하고 계속한다.
+- D. `"hooks"` 객체와 그 안의 `"UserPromptSubmit"` 배열이 없으면 각각 만들고, 배열에 항목 하나를 더하라고 안내한다(R35). `{}`에서도 어디에 더할지 알 수 있고, 이미 배열에 든 사용자 hook을 보존할 수 있다.
+- G·H. Claude Code 블록을 뺄 때 LF, CRLF, CR 줄바꿈을 모두 인식하고 나머지 바이트를 보존한다(R32). CR로 끝나는 줄의 표시도 찾고 UTF-8이 아닌 원본의 내용도 보존해야 하기 때문이다.
+- I. lint 스크립트의 첫 검사 줄과 orchestration hook이 `${HARNESS_SUBAGENT:-}`를 쓰고, 새 양식은 이 첫 줄로 판별한다(R33, R36). 변수가 없는 `sh -u`에서도 실행되고 orchestration과 같은 기준으로 판별해야 하기 때문이다.
+- lint hook을 다시 실행하는 예시에 신뢰 안내를 더하고, `.claude/settings.json`만 갱신되는 경우의 테스트를 더했다(R23). 그 파일 하나만 갱신되어도 같은 안내가 나오기 때문이다.
+- 바꾸지 않은 것
+  - `HARNESS_SUBAGENT`가 비어 있지 않으면 git `pre-commit`도 lint를 건너뛴다. 하위 에이전트는 커밋하지 않고 부모가 끝에 lint를 실행한다.
+  - 하위 에이전트는 부모의 `PATH`로 찾는다. 같은 이름의 실행 파일이 여러 곳에 있으면 `PATH` 앞쪽에 있는 것이 실행된다.
+  - 같은 대상에서 `init`을 두 개 동시에 실행하면 Stop hook이 사라질 수 있다. 두 실행이 `.claude/settings.json`을 각각 읽고 쓴다.
+  - 예전 명령 `[ -n "$HARNESS_SUBAGENT" ]`을 쓰는 orchestration hook만 든 `.claude/settings.json`에 lint를 켤 때 Stop hook을 자동으로 더하지 않는다. 그 형식은 `main`의 harness가 만든 적이 없고 이 브랜치의 연습용 저장소에만 있다.
 
 ## 현재 상태
 코드에서 확인한 사실(2026-11-25, 브랜치 `scaffold-cli`).
@@ -156,13 +173,13 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 
 | ID | 요구사항 | 확인 방법 |
 |---|---|---|
-| R1 | `harness init`은 대상의 `.claude/skills/ai-sdlc/`(Claude Code용)와 `.agents/skills/ai-sdlc/`(Codex용)에 원본의 모든 파일을 만든다. Claude Code용은 원본과 같은 내용이고, Codex용은 R32대로 Claude Code 블록을 뺀 내용이다. `.DS_Store`는 복사하지 않는다. | 자동 테스트: 빈 임시 폴더에서 실행한 뒤 두 대상 폴더의 파일 목록이 원본과 같고, Claude Code용의 해시는 원본과, Codex용의 해시는 블록을 뺀 원본과 같다. |
+| R1 | `harness init`은 대상의 `.claude/skills/ai-sdlc/`(Claude Code용)와 `.agents/skills/ai-sdlc/`(Codex용)에 원본의 모든 파일을 만든다. Claude Code용은 원본과 같은 내용이고, Codex용은 R32대로 Claude Code 블록을 뺀 내용이며, Claude Code용과 같은 폴더를 가리키면 R32에 따라 건너뛴다. `.DS_Store`는 복사하지 않는다. | 자동 테스트: 빈 임시 폴더에서 실행한 뒤 두 대상 폴더의 파일 목록이 원본과 같고, Claude Code용의 해시는 원본과, Codex용의 해시는 블록을 뺀 원본과 같다. |
 | R2 | `docs/STATUS.md`, `docs/specs/.gitkeep`, `docs/archive/.gitkeep`을 만든다. `docs/specs/`나 `docs/archive/`가 이미 있으면 그 폴더에는 아무것도 만들지 않는다. | 자동 테스트: 빈 폴더에서 세 파일이 생긴다. `docs/specs/a.md`가 있는 폴더에서는 `docs/specs/.gitkeep`이 생기지 않는다. |
 | R3 | `AGENTS.md`를 아래 "화면과 인터페이스"의 내용으로 만든다. | 자동 테스트: 생성된 파일이 기대 내용과 같다. |
-| R4 | 다시 실행하면 스킬 파일은 원본 내용(Codex용 ai-sdlc는 R32를 적용한 내용)이 되고, `docs/` 아래 파일과 `AGENTS.md`는 바뀌지 않는다. | 자동 테스트: 첫 실행 뒤 대상의 `SKILL.md`, `docs/STATUS.md`, `AGENTS.md`를 고치고 다시 실행한다. Claude Code용 `SKILL.md`는 원본의 해시로, Codex용 `SKILL.md`는 블록을 뺀 원본의 해시로 돌아오고, 나머지 둘은 고친 내용과 수정 시각이 그대로다. |
-| R5 | 다룬 파일마다 한 줄씩 상태를 출력한다: `created`, `updated`, `unchanged`, `skipped`. 성공하면 종료 코드는 0이다. | 자동 테스트: 첫 실행과 두 번째 실행의 출력과 종료 코드가 아래 예시와 같다. |
+| R4 | 다시 실행하면 스킬 파일은 원본 내용(Codex용 ai-sdlc는 R32를 적용한 내용)이 된다. R7로 건너뛰는 하드 링크 파일, R31과 R32로 건너뛰는 폴더, `docs/` 아래 파일, `AGENTS.md`는 바뀌지 않는다. | 자동 테스트: 첫 실행 뒤 대상의 `SKILL.md`, `docs/STATUS.md`, `AGENTS.md`를 고치고 다시 실행한다. Claude Code용 `SKILL.md`는 원본의 해시로, Codex용 `SKILL.md`는 블록을 뺀 원본의 해시로 돌아오고, 나머지 둘은 고친 내용과 수정 시각이 그대로다. 하드 링크된 스킬 파일은 R7의 테스트로 확인한다. |
+| R5 | 다룬 파일마다 한 줄씩 상태를 출력한다: `created`, `updated`, `unchanged`, `skipped`. R31, R32로 폴더를 건너뛰면 폴더당 한 줄을 쓴다. 성공하면 종료 코드는 0이다. | 자동 테스트: 첫 실행과 두 번째 실행의 출력과 종료 코드가 아래 예시와 같다. |
 | R6 | 스킬은 실행할 때 원본에서 읽는다. 원본을 고친 뒤 다시 링크하거나 빌드하지 않아도 다음 `harness init`에 반영된다. | 자동 테스트: 원본 위치를 임시 폴더로 바꿔 실행하고, 원본 파일을 고친 뒤 다시 실행하면 대상이 바뀐다. 수동: 링크된 상태에서 원본 `SKILL.md`를 고치고 대상에서 다시 실행한다. |
-| R7 | 대상 폴더 밖에는 쓰지 않는다. 네트워크를 쓰지 않는다. | 자동 테스트: 쓰려는 경로가 모두 대상 폴더 아래다. 코드 검토: 네트워크를 쓰는 모듈과 의존성이 없다. |
+| R7 | 대상 폴더 밖에는 쓰지 않는다(R22의 예외 참조). 대상 스킬 파일이나 `.claude/settings.json`의 내용을 읽기 전에 `lstat`으로 링크 수(`nlink`)를 확인한다. 링크 수가 2 이상이면 파일을 읽거나 쓰지 않고 `skipped    <경로> (하드 링크)`를 출력한 뒤 나머지 작업을 이어 간다. 이 줄 때문에 종료 코드는 바뀌지 않는다. 대상과 그 파일을 가리키는 다른 경로의 내용, ACL, 확장 속성은 그대로다. 링크 수가 1인 파일을 갱신할 때는 같은 아이노드에 쓴다. 하드 링크가 아닌 대상 스킬 파일을 읽지 못하면 R9대로 오류와 함께 1로 끝난다. 네트워크를 쓰지 않는다. | 자동 테스트: 쓰려는 경로가 모두 대상 폴더 아래다. 하드 링크된 스킬과 설정의 갱신을 건너뛰며 대상과 대상 밖 파일의 내용과 아이노드가 그대로다. 하드 링크가 없는 스킬은 내용이 갱신되고 아이노드는 그대로다. CLI에서 건너뛰는 두 상태 줄이 예시와 같고 나머지 초기화도 마친다. 권한이 `000`인 하드 링크도 건너뛰고, 링크가 하나만 남은 읽을 수 없는 스킬 파일은 오류와 함께 1로 끝난다(root에서는 건너뛴다). 코드 검토: 네트워크를 쓰는 모듈과 의존성이 없다. |
 | R8 | 대상이 이 저장소 자신이면 스킬 파일을 `unchanged`로 보고하고 내용을 망가뜨리지 않는다. | 자동 테스트: 원본과 대상이 같은 폴더인 상태로 실행한 뒤 스킬 파일 해시가 그대로다. |
 | R9 | `harness`, `harness --help`는 사용법을 출력하고 0으로 끝난다. 모르는 명령이나 옵션은 사용법을 stderr에 출력하고 1로 끝난다. 파일을 쓰지 못하면 경로와 이유를 stderr에 출력하고 1로 끝난다. | 자동 테스트: 각 경우의 출력과 종료 코드. 쓰기 실패는 읽기 전용 폴더로 확인한다. |
 | R10 | `README.md`에 처음 한 번 하는 링크 절차와 `harness init` 사용법, 다시 실행했을 때의 동작을 적는다. | 수동: `README.md`의 명령을 그대로 따라 해서 성공한다. |
@@ -184,7 +201,7 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 | R20 | 대상에 `scripts/lint.sh`가 있으면(harness가 만들었는지와 상관없이) 묻지 않고(`--lint`가 없어도, 터미널이 아니어도) 빠진 lint hook 파일만 만든다. `scripts/lint.sh`는 `skipped`이고 내용이 그대로다. 이때 `--lint-command`를 줬으면 출력 끝에 `scripts/lint.sh가 이미 있어 --lint-command의 명령을 쓰지 않았습니다. 명령을 바꾸려면 scripts/lint.sh를 고치세요.`를 쓴다. | 자동 테스트: 첫 실행 뒤 `.git/hooks/pre-commit`을 지우고 다시 실행하면 그 파일만 `created`다. |
 | R21 | lint 명령의 기본값: 대상의 `package.json`에 `scripts.lint`가 있으면 `<pm> run lint`다. `<pm>`은 `packageManager` 필드의 이름(`pnpm@12.21.0`이면 `pnpm`), 없으면 잠금 파일(`pnpm-lock.yaml`→`pnpm`, `yarn.lock`→`yarn`, `bun.lock`·`bun.lockb`→`bun`), 그것도 없으면 `npm`이다. `package.json`이 없거나 읽지 못하거나 `scripts.lint`가 없으면 기본값이 없다. | 자동 테스트: 각 경우의 기본값. |
 | R22 | R7의 예외: 쓰기는 대상 폴더 아래와, R18에서 git이 알려 준 `pre-commit` 한 파일에만 한다. 이 예외를 위해 `git` 명령을 실행하지만 네트워크는 쓰지 않는다. | 자동 테스트: git worktree를 대상으로 실행하면 원래 저장소의 hook 폴더에만 `pre-commit`이 생기고 그 경로가 절대 경로로 출력된다. 코드 검토: 실행하는 외부 명령이 `git rev-parse`, `git config --get`뿐이다. |
-| R23 | lint hook 파일을 하나라도 만든(`.claude/settings.json`은 R35로 고친 것도) 실행은 끝에 Claude Code 작업 공간 신뢰와 Codex 프로젝트·`/hooks` 신뢰가 필요하다는 안내를 출력한다. `.claude/settings.json`만 만들거나 고친 실행(R35)은 대신 `orchestration hook: Claude Code는 이 폴더의 작업 공간 신뢰를 수락해야 돕니다.`를 쓴다. | 자동 테스트: 출력이 아래 예시와 같다. |
+| R23 | lint hook을 만드는 실행에서 lint hook 파일을 하나라도 만들거나 `.claude/settings.json`을 R35에 따라 갱신하면 끝에 Claude Code 작업 공간 신뢰와 Codex 프로젝트·`/hooks` 신뢰가 필요하다는 안내를 출력한다. lint hook을 만들지 않는 실행에서 `.claude/settings.json`을 만들거나 고치면 `orchestration hook: Claude Code는 이 폴더의 작업 공간 신뢰를 수락해야 돕니다.`를 쓴다. | 자동 테스트: 출력이 아래 예시와 같다. 다른 lint hook 파일이 이미 있고 `.claude/settings.json`만 `updated`여도 lint hook 신뢰 안내가 나온다. |
 | R26 | 대상이 git 저장소 안에 있지만 그 저장소의 최상위 폴더가 아니면, 묻지 않고(`--lint`, `--lint-command`가 있어도, `scripts/lint.sh`가 있어도) lint hook 파일을 하나도 만들지 않는다. 출력 끝에 `lint hook을 만들지 않았습니다. 대상이 git 저장소의 최상위 폴더가 아닙니다(<최상위 경로>).`를 쓰고 0으로 끝난다. | 자동 테스트: 임시 git 저장소의 하위 폴더에서 터미널 입력, `--lint`, `--lint-command`로 각각 실행한 출력과 파일 목록. |
 | R24 | intent의 성공 기준: 강제를 켠 프로젝트에서 lint 오류가 있는 수정을 시키면 Claude Code와 Codex가 각각 작업을 끝내려다 lint 출력을 받고 고친 뒤에 끝낸다. | 수동: 임시 프로젝트에서 각 도구로 세션을 열어 lint 오류를 넣게 시키고 기록을 남긴다. |
 | R25 | intent의 성공 기준: 이 저장소에서 `harness init --lint`로 hook을 켜고, 주석을 넣은 파일을 커밋하면 `local/no-comments`로 커밋이 실패한다. | 수동: 이 저장소에서 실행하고 `git commit`의 출력과 종료 코드를 남긴다. |
@@ -198,14 +215,14 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 | R28 | `PATH`의 어느 폴더에도 실행할 수 있는 `hc` 파일이 없으면 출력 끝 안내 줄의 맨 뒤에 `hc(herdr-core)를 찾지 못했습니다. orchestration 스킬을 쓸 때 hc가 없으면 하위 에이전트를 Claude Code의 Agent 도구로 띄웁니다.`를 쓴다. 종료 코드와 쓰는 파일은 그대로다. `hc`를 실행하지 않는다. | 자동 테스트: 빈 폴더만 든 `PATH`, 실행 권한 없는 `hc`만 있는 `PATH`, 실행할 수 있는 가짜 `hc`가 있는 `PATH`로 각각 실행한 출력과 종료 코드. 코드 검토: 실행하는 외부 명령이 R22 그대로다. |
 | R29 | 이 저장소의 `.agents/skills/orchestration/`은 `.claude/skills/orchestration/`과 내용이 같다. | 자동 테스트: 두 폴더의 파일 목록과 해시가 같다. |
 | R30 | 도움말이 orchestration 스킬과 그 설치 위치(Claude Code용에만)를 알린다. 내용은 아래 "도움말"과 같다. | 자동 테스트: 도움말이 spec의 예시와 같다. |
-| R31 | 대상의 `.claude/skills/orchestration`이 이미 있는데 harness가 설치한 것이 아니면, 그 안에 아무것도 쓰지 않는다. 출력에는 그 자리에 `skipped    .claude/skills/orchestration/ (harness가 설치한 스킬이 아님)` 한 줄을 쓰고 나머지를 이어 간다. 이 줄 때문에 종료 코드가 바뀌지 않는다. "harness가 설치한 것"은 심볼릭 링크가 아닌 폴더이고, 그 안의 `SKILL.md`가 심볼릭 링크가 아닌 파일이며, 그 frontmatter(첫 줄 `---`부터 다음 `---` 줄까지)에 앞뒤 공백을 뺀 `installed-by: harness` 줄이 있는 것이다. orchestration 원본의 `SKILL.md`에는 이 표식이 `metadata:` 아래에 있다. | 자동 테스트: 표식이 없는 `SKILL.md`, frontmatter 밖에만 있는 표식, 닫히지 않은 frontmatter, `SKILL.md` 없이 다른 파일만 있는 폴더, 빈 폴더, 폴더 대신 파일, 링크인 `SKILL.md`, 대상 밖을 가리키는 링크에서 각각 그 내용과 링크 너머가 그대로이고 `skipped` 줄이 나오며 `AGENTS.md`가 만들어진다. CRLF 줄바꿈과 파일 끝에서 닫히는 frontmatter의 표식도 찾는다. 원본에 표식이 있다. 출력이 아래 예시와 같다. |
+| R31 | 대상의 `.claude/skills/orchestration`이 이미 있는데 harness가 설치한 것이 아니면, 그 안에 아무것도 쓰지 않는다. 출력에는 그 자리에 `skipped    .claude/skills/orchestration/ (harness가 설치한 스킬이 아님)` 한 줄을 쓰고 나머지를 이어 간다. 이 줄 때문에 종료 코드가 바뀌지 않는다. "harness가 설치한 것"은 심볼릭 링크가 아닌 폴더이고, 그 안의 `SKILL.md`가 심볼릭 링크가 아닌 파일이며, 그 frontmatter(첫 줄 `---`부터 다음 `---` 줄까지)에 앞뒤 공백을 뺀 `installed-by: harness` 줄이 있는 것이다. orchestration 원본의 `SKILL.md`에는 이 표식이 `metadata:` 아래에 있다. 대상의 `SKILL.md`가 하드 링크면 R7에 따라 표식을 읽지 않고 그 파일의 `skipped` 줄을 출력한다. 설치 표식을 확인할 수 없으므로 폴더의 갱신도 건너뛴다. | 자동 테스트: 표식이 없는 `SKILL.md`, frontmatter 밖에만 있는 표식, 닫히지 않은 frontmatter, `SKILL.md` 없이 다른 파일만 있는 폴더, 빈 폴더, 폴더 대신 파일, 링크인 `SKILL.md`, 대상 밖을 가리키는 링크에서 각각 그 내용과 링크 너머가 그대로이고 `skipped` 줄이 나오며 `AGENTS.md`가 만들어진다. `SKILL.md`가 하드 링크면 그 파일을 `skipped`로 보고하고 폴더에 새 파일을 만들지 않는다. CRLF 줄바꿈과 파일 끝에서 닫히는 frontmatter의 표식도 찾는다. 원본에 표식이 있다. 출력이 아래 예시와 같다. |
 
 ### 하위 에이전트와 Codex용 ai-sdlc (`orchestration-fanout` 주기)
 
 | ID | 요구사항 | 확인 방법 |
 |---|---|---|
-| R32 | "Claude Code 블록"은 원본의 `.md` 파일에서 줄 전체가 `<!-- claude-code -->`인 줄부터, 그 뒤에 처음 오는 줄 전체가 `<!-- /claude-code -->`인 줄까지(두 줄 포함)다. Codex용 `.agents/skills/ai-sdlc/`에 쓰거나 비교할 때는 이 블록을 모두 뺀 내용을 쓴다. 블록이 닫히지 않았거나, 여는 줄 없이 닫는 줄이 있거나, 블록 안에 다시 여는 줄이 있으면 아무 파일도 쓰지 않고 stderr에 `오류: 원본 <파일>의 claude-code 표시가 짝이 맞지 않습니다.`를 쓰고 1로 끝난다. (Build에서 고침, 2026-11-29 사용자 승인: 다른 오류와 같은 `오류:` 머리말을 쓴다.) Claude Code용과 orchestration에는 적용하지 않는다. | 자동 테스트: 블록이 있는 가짜 원본으로 실행해 Codex용에서 블록만 빠지고 Claude Code용은 원본과 같다. 블록 밖의 빈 줄과 앞뒤 줄은 그대로다. 짝이 맞지 않는 세 경우마다 파일 목록이 실행 전과 같고 종료 코드가 1이다. 다시 실행하면 Codex용이 `unchanged`다. 이 저장소에서 실행하면(R8) 두 폴더 모두 `unchanged`다. |
-| R33 | `scripts/lint.sh`는 환경 변수 `HARNESS_SUBAGENT`가 비어 있지 않으면 lint 명령을 돌리지 않고 아무것도 출력하지 않고 0으로 끝난다. | 자동 테스트: 명령이 `false`인 스크립트를 `HARNESS_SUBAGENT=1`로 실행하면 0이고 출력이 없다. 빈 값이면 R17대로 2다. |
+| R32 | "Claude Code 블록"은 원본의 `.md` 파일에서 줄 전체가 `<!-- claude-code -->`인 줄부터, 그 뒤에 처음 오는 줄 전체가 `<!-- /claude-code -->`인 줄까지(두 줄 포함)다. Codex용 `.agents/skills/ai-sdlc/`에 쓰거나 비교할 때는 이 블록을 모두 뺀 내용을 쓴다. 줄 끝은 LF, CRLF, CR을 인정하고 블록 밖의 바이트는 그대로 둔다. 대상의 Codex용 폴더나 그 상위 폴더가 심볼릭 링크여서 두 폴더의 장치 번호와 아이노드 번호가 같으면 Codex용 파일은 쓰지 않는다. 그 자리에 `skipped    .agents/skills/ai-sdlc/ (Claude Code용과 같은 폴더)` 한 줄을 쓰고 나머지 작업을 이어 간다. 이 줄 때문에 종료 코드는 바뀌지 않는다. 블록이 닫히지 않았거나, 여는 줄 없이 닫는 줄이 있거나, 블록 안에 다시 여는 줄이 있으면 아무 파일도 쓰지 않고 stderr에 `오류: 원본 <파일>의 claude-code 표시가 짝이 맞지 않습니다.`를 쓰고 1로 끝난다. (Build에서 고침, 2026-11-29 사용자 승인: 다른 오류와 같은 `오류:` 머리말을 쓴다.) Claude Code용과 orchestration에는 적용하지 않는다. | 자동 테스트: 블록이 있는 가짜 원본으로 실행해 Codex용에서 블록만 빠지고 Claude Code용은 원본과 같다. LF, CRLF, CR이 섞인 원본에서도 블록 밖의 줄바꿈과 UTF-8이 아닌 바이트가 그대로다. Codex용 폴더나 그 상위 폴더가 링크인 경우 Claude Code용이 그대로이고 Codex용은 한 줄로 건너뛴다. 파일 시스템이 대소문자를 구분하지 않으면 대소문자만 다른 경로의 링크도 확인한다. 짝이 맞지 않는 세 경우마다 파일 목록이 실행 전과 같고 종료 코드가 1이다. 다시 실행하면 Codex용이 `unchanged`다. 이 저장소에서 실행하면(R8) 두 폴더 모두 `unchanged`다. |
+| R33 | `scripts/lint.sh`는 환경 변수 `HARNESS_SUBAGENT`가 비어 있지 않으면 lint 명령을 돌리지 않고 아무것도 출력하지 않고 0으로 끝난다. | 자동 테스트: 명령이 `false`인 스크립트를 `HARNESS_SUBAGENT=1`로 실행하면 0이고 출력이 없다. 빈 값이거나 변수가 없으면 R17대로 2다. 세 경우 모두 `sh -u`에서 확인한다. |
 | R34 | `scripts/lint.sh`는 lint 명령이 126이나 127로 끝나면 `lint 명령을 실행하지 못해 검사하지 못했습니다(종료 코드 <코드>). PATH에 명령이 있고 실행할 수 있는지 확인하세요.`와 명령의 출력을 stderr에 쓰고 1로 끝난다. | 자동 테스트: 명령이 `없는-명령-xyz`(127)와 실행 권한이 없는 파일(126)인 스크립트의 stderr와 종료 코드. Test에서 Codex와 Claude Code가 1에 막히지 않고 끝나는지 본다. |
 
 ### orchestration hook (`orchestration-fanout` 주기, Test 중 추가)
@@ -213,8 +230,8 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 
 | ID | 요구사항 | 확인 방법 |
 |---|---|---|
-| R35 | `harness init`은 실행마다 `.claude/settings.json`을 다룬다(R31로 orchestration을 건너뛰어도, R26이어도). 쓸 내용은 lint hook을 만드는 실행이면 orchestration hook과 Stop hook을 든 것, 아니면 orchestration hook만 든 것이다(아래 "생성되는 lint hook 파일"). 파일이 없으면 만든다(`created`). 두 hook을 든 내용과 같거나, 이번에 쓸 내용과 같으면 `unchanged`다. orchestration hook만 든 내용과 같은데 이번에 두 hook을 쓰면 고친다(`updated`). 그 밖이면 건드리지 않고 `skipped`(이미 있음)이며, 파일에 hook 명령의 JSON 문자열이 들어 있지 않으면 출력 끝에 `.claude/settings.json이 이미 있어 orchestration hook을 넣지 않았습니다. 그 파일의 "hooks"(없으면 만들어서)에 다음을 더하세요: "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "[ -n \"$HARNESS_SUBAGENT\" ] \|\| echo '질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면, 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오.'" }] }]`를 쓴다. 출력 줄은 lint hook을 만드는 실행이면 지금 자리(git `pre-commit` 다음), 아니면 `AGENTS.md` 줄 다음이다. | 자동 테스트: 빈 폴더에서 lint 없이, `--lint-command`로 실행한 내용이 spec의 코드 블록과 같다. 다시 실행하면 `unchanged`다. lint 없이 만든 뒤 `--lint-command`로 다시 실행하면 `updated`이고 두 hook을 든 내용이 된다. 두 hook을 든 파일에서 lint 없이 실행하면 `unchanged`다. 예전 lint용 내용, 사용자가 쓴 내용, hook 명령이 든 사용자의 내용에서 각각 내용과 수정 시각이 그대로이고, 안내가 앞의 둘에만 있다. |
-| R36 | orchestration hook의 명령은 `HARNESS_SUBAGENT`가 비어 있지 않으면 아무것도 출력하지 않고 0으로 끝난다. 비어 있으면 아래 hook 줄 한 줄을 stdout에 쓰고 0으로 끝난다. hook 줄의 작은 일 기준은 orchestration의 `description`과 같은 글자다. | 자동 테스트: 생성된 파일의 명령을 `sh -c`로 `HARNESS_SUBAGENT=1`, 빈 값, 없음으로 돌린 stdout과 종료 코드. 기준 문구가 orchestration의 `description`에 있다. 수동: R37. |
+| R35 | `harness init`은 실행마다 `.claude/settings.json`을 다룬다(R31로 orchestration을 건너뛰어도, R26이어도). 쓸 내용은 lint hook을 만드는 실행이면 orchestration hook과 Stop hook을 든 것, 아니면 orchestration hook만 든 것이다(아래 "생성되는 lint hook 파일"). 파일이 없으면 만든다(`created`). 하드 링크면 R7에 따라 내용을 읽지 않고 `skipped`(하드 링크)로 보고하며 orchestration hook을 더하라는 안내는 출력하지 않는다. 두 hook을 든 내용과 같거나, 이번에 쓸 내용과 같으면 `unchanged`다. orchestration hook만 든 내용과 같은데 이번에 두 hook을 쓰면 고친다(`updated`). 기존 파일의 `lstat`, 열기 또는 읽기가 `ENOENT` 이외의 오류로 실패하거나 내용이 그 밖의 경우라면 건드리지 않고 `skipped`(이미 있음)로 보고한 뒤 나머지 작업을 이어 간다. 이 접근 단계에서 오류가 났거나 hook 명령의 JSON 문자열이 들어 있지 않으면 출력 끝에 `.claude/settings.json이 이미 있어 orchestration hook을 넣지 않았습니다. 그 파일의 "hooks" 객체(없으면 만들어서)에 "UserPromptSubmit" 배열이 없으면 만들고, 그 배열에 다음 항목을 더하세요: { "hooks": [{ "type": "command", "command": "[ -n \"${HARNESS_SUBAGENT:-}\" ] \|\| echo '질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면, 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오.'" }] }`를 쓴다. 출력 줄은 lint hook을 만드는 실행이면 지금 자리(git `pre-commit` 다음), 아니면 `AGENTS.md` 줄 다음이다. | 자동 테스트: 빈 폴더에서 lint 없이, `--lint-command`로 실행한 내용이 spec의 코드 블록과 같다. 다시 실행하면 `unchanged`다. lint 없이 만든 뒤 `--lint-command`로 다시 실행하면 `updated`이고 두 hook을 든 내용이 된다. 하드 링크된 설정은 권한이 `000`이어도 `skipped`(하드 링크)로 보고하며 기존 내용은 그대로다. 이 경우 안내를 출력하지 않는다. 두 hook을 든 파일에서 lint 없이 실행하면 `unchanged`다. 예전 lint용 내용, 사용자가 쓴 내용, hook 명령이 든 사용자의 내용에서 각각 내용과 수정 시각이 그대로이고, 안내가 앞의 둘에만 있다. `{}`인 경우에도 `"hooks"` 객체와 `"UserPromptSubmit"` 배열을 만드는 방법을 알린다. 읽기 권한이 없으면 `skipped`와 안내를 출력하고 성공한다(root에서는 건너뛴다). macOS ACL로 `lstat`과 갱신용 열기를 각각 막아도 같은 상태 줄과 안내를 출력하고 Codex hook을 만든다(root이거나 ACL을 적용할 수 없는 환경에서는 건너뛴다). |
+| R36 | orchestration hook의 명령은 `HARNESS_SUBAGENT`가 비어 있지 않으면 아무것도 출력하지 않고 0으로 끝난다. 비어 있으면 아래 hook 줄 한 줄을 stdout에 쓰고 0으로 끝난다. hook 줄의 작은 일 기준은 orchestration의 `description`과 같은 글자다. | 자동 테스트: 생성된 파일의 명령을 `sh -uc`로 `HARNESS_SUBAGENT=1`, 빈 값, 없음으로 돌린 stdout과 종료 코드. 기준 문구가 orchestration의 `description`에 있다. 수동: R37. |
 | R37 | intent의 성공 기준: hook을 둔 연습용 저장소에서 세션 3의 첫 시도처럼 스킬을 읽지 않았던 요청을 새 세션으로 다섯 번 보내면 다섯 번 모두 orchestration을 읽고 시작한다. | 수동: 세션마다 스킬을 읽었는지만 보고 끊는다. 기록을 `docs/orchestration-fanout/plan.md`의 증거에 남긴다. |
 
 hook 줄(R36):
@@ -274,6 +291,41 @@ harness init: /Users/me/some-project
   unchanged  .claude/settings.json
 $ echo $?
 0
+```
+
+### Claude Code용과 Codex용 ai-sdlc가 같은 폴더인 경우 (R32)
+대상의 `.agents/skills/ai-sdlc/`가 `.claude/skills/ai-sdlc/`를 가리키는 링크다. 다른 파일은 아직 없다.
+```
+$ harness init < /dev/null
+harness init: /Users/me/some-project
+
+  created    .claude/skills/ai-sdlc/SKILL.md
+  created    .claude/skills/ai-sdlc/templates.md
+  skipped    .agents/skills/ai-sdlc/ (Claude Code용과 같은 폴더)
+  created    .claude/skills/orchestration/SKILL.md
+  created    docs/STATUS.md
+  created    docs/specs/.gitkeep
+  created    docs/archive/.gitkeep
+  created    AGENTS.md
+  created    .claude/settings.json
+
+다음: AGENTS.md의 <TODO>에 실제 명령을 적고, Claude Code에서 /ai-sdlc, Codex에서 $ai-sdlc 를 실행하세요.
+orchestration hook: Claude Code는 이 폴더의 작업 공간 신뢰를 수락해야 돕니다.
+lint hook을 만들지 않았습니다. 묻지 않고 만들려면 harness init --lint 나 harness init --lint-command "<명령>" 을 실행하세요.
+$ echo $?
+0
+```
+
+### 갱신할 파일이 하드 링크인 경우 (R7)
+갱신할 스킬 파일과 Stop hook을 더할 `.claude/settings.json`이 각각 하드 링크인 경우의 상태 줄이다. 나머지 작업을 이어 가며, 이 두 줄 때문에 종료 코드는 바뀌지 않는다.
+```
+  skipped    .claude/skills/ai-sdlc/SKILL.md (하드 링크)
+  skipped    .claude/settings.json (하드 링크)
+```
+
+orchestration의 `SKILL.md`가 하드 링크라면 설치 표식을 읽지 않고 그 폴더 전체를 건너뛰며 다음 한 줄을 출력한다(R31).
+```
+  skipped    .claude/skills/orchestration/SKILL.md (하드 링크)
 ```
 
 ### hc가 없는 경우 (R28)
@@ -421,13 +473,15 @@ harness init: /Users/me/some-project
   created    .git/hooks/pre-commit
   unchanged  .claude/settings.json
   skipped    .codex/hooks.json (이미 있음)
+
+lint hook: Claude Code는 이 폴더의 작업 공간 신뢰를 수락해야, Codex는 이 프로젝트를 신뢰하고 /hooks에서 hook을 신뢰해야 돕니다.
 ```
 
-`.claude/settings.json`이 harness가 만든 것이 아닌 경우(R35). 안내는 다른 안내 줄 사이에서 git `pre-commit` 안내 다음에 온다:
+`.claude/settings.json`이 harness가 만든 것이 아니거나 읽지 못한 경우(R35). 기존 파일의 `lstat`이나 열기가 실패한 경우에도 같은 상태 줄과 안내를 출력한다. 안내는 다른 안내 줄 사이에서 git `pre-commit` 안내 다음에 온다:
 ```
   skipped    .claude/settings.json (이미 있음)
 ...
-.claude/settings.json이 이미 있어 orchestration hook을 넣지 않았습니다. 그 파일의 "hooks"(없으면 만들어서)에 다음을 더하세요: "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "[ -n \"$HARNESS_SUBAGENT\" ] || echo '질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면, 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오.'" }] }]
+.claude/settings.json이 이미 있어 orchestration hook을 넣지 않았습니다. 그 파일의 "hooks" 객체(없으면 만들어서)에 "UserPromptSubmit" 배열이 없으면 만들고, 그 배열에 다음 항목을 더하세요: { "hooks": [{ "type": "command", "command": "[ -n \"${HARNESS_SUBAGENT:-}\" ] || echo '질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면, 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오.'" }] }
 ```
 
 git hook의 그 밖의 줄:
@@ -489,8 +543,9 @@ $ harness --help
           ai-sdlc는 Claude Code용 .claude/skills/와 Codex용 .agents/skills/에 함께 넣고,
           orchestration은 Claude Code용 .claude/skills/에만 넣고, 요청마다 그 스킬을 먼저 읽게 하는
           hook을 .claude/settings.json에 넣는다.
-          스킬 파일은 항상 최신으로 덮어쓴다. 이미 있는 docs와 AGENTS.md, harness가 설치하지 않은
-          .claude/skills/orchestration/, harness가 만들지 않은 .claude/settings.json은 건드리지 않는다.
+          스킬 파일은 항상 최신으로 덮어쓴다(하드 링크인 파일은 건너뛴다).
+          이미 있는 docs와 AGENTS.md, harness가 설치하지 않은 .claude/skills/orchestration/,
+          harness가 만들지 않은 .claude/settings.json은 건드리지 않는다.
           터미널에서는 lint를 hook으로 강제할지 묻는다.
 
   --lint                  묻지 않고 lint hook을 만든다. lint 명령은 package.json의 lint 스크립트에서 찾는다.
@@ -503,7 +558,7 @@ $ harness --help
 `scripts/lint.sh` (실행 권한 있음)
 ```sh
 #!/bin/sh
-[ -n "$HARNESS_SUBAGENT" ] && exit 0
+[ -n "${HARNESS_SUBAGENT:-}" ] && exit 0
 cd "$(dirname "$0")/.." || exit 2
 harness_lint() {
   <lint 명령>
@@ -534,7 +589,7 @@ exec sh "$script"
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "[ -n \"$HARNESS_SUBAGENT\" ] || echo '질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면, 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오.'" }
+          { "type": "command", "command": "[ -n \"${HARNESS_SUBAGENT:-}\" ] || echo '질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면, 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오.'" }
         ]
       }
     ]
@@ -549,7 +604,7 @@ exec sh "$script"
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "[ -n \"$HARNESS_SUBAGENT\" ] || echo '질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면, 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오.'" }
+          { "type": "command", "command": "[ -n \"${HARNESS_SUBAGENT:-}\" ] || echo '질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면, 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오.'" }
         ]
       }
     ],

@@ -111,6 +111,7 @@ Test에서 찾은 것(아래 "Test에서 찾은 것")에 사용자가 결정한 
 - **하위 에이전트가 `HARNESS_SUBAGENT=1`인 채로 `pnpm test`를 돌리면 이 저장소의 lint 테스트가 R33 때문에 바뀐 결과를 볼 수 있다.** 1단계에서 `test/lint.test.ts`가 그 값을 지운다.
 - **`env PATH="$PATH"`의 `PATH`가 아주 길거나 이상한 글자를 품는 경우.** 부모의 셸이 큰따옴표 안에서 펼치므로 인자 하나로 넘어간다. hc는 argv를 그대로 실행한다(`env`로 띄운 실험에서 확인).
 - **위임이 기본이 되어 사용량이 는다.** intent가 받아들인 결과다. 띄운 수는 R3대로 알린다.
+- **대상의 스킬 파일이나 `.claude/settings.json`이 하드 링크이면 갱신하지 않는다(Deploy에서 정함).** `skipped (하드 링크)`로 알리고, 링크를 끊을 때까지 그 파일은 최신이 되지 않는다. 대상 밖 파일과 그 파일의 ACL을 지키려고 사용자가 고른 결과다(cli R7).
 - **버린 대안:**
   - Codex용 ai-sdlc 원본을 따로 두기(결정 16).
   - `stripClaudeBlocks`를 정규식 하나로 쓰기. 짝이 맞지 않는 경우를 알아보기 어렵다.
@@ -216,3 +217,19 @@ Test에서 찾은 것(아래 "Test에서 찾은 것")에 사용자가 결정한 
   - 고친 것: README 넷(다시 실행 설명, 표의 git `pre-commit`, 이미 있는 파일에는 hook을 넣지 않는다는 것, "비어 있지 않은"), cli spec의 "lint hook 파일" 정의에 R35 예외 한 문장.
   - 고치지 않은 것: hook 줄과 orchestration의 `description`에는 본문의 "확인 명령 하나로 결과를 확인할 수 있는" 조건이 없다. 줄은 스킬을 읽으라고만 하고, 기준 전체는 본문에 있다. `--lint` 안내가 `package.json`이 없는 대상에도 나오는 것은 이전 주기부터 있던 일이다. 사용자가 쓴 파일 두 경우의 `skipped` 줄이 같은 것은 끝의 안내로 구분된다.
   - 사용자가 결정해 고친 것: 더할 조각 안내의 "그 파일의 "hooks"에 다음을 더하세요"는 `{}`처럼 `"hooks"`가 없는 파일에서 헷갈린다. "(없으면 만들어서)"를 더했다(cli R35).
+
+### Deploy 검토와 수정
+2026-11-29. 기록은 세션 임시 폴더의 `evidence-fanout/deploy-review/`(검토)와 `evidence-fanout/deploy-fix/`(수정)에 있다.
+
+- **검토:** 관점별 Codex 검토자 셋(버그, 보안, spec 일치)이 낸 발견마다 검증자를 하나씩 띄웠다. 검증자 23개 모두 `판정: 확인`이었다. 중요 14개, 사소 9개다.
+- **사용자 결정:** 중요 가운데 열하나를 고친다. 같은 폴더를 가리키는 Codex용 ai-sdlc 링크, 하드 링크 너머의 파일, 읽지 못하는 `settings.json`, 키가 겹치는 R35 안내가 있다. 하위 폴더에서 8.4의 127, 글자만 보는 새 양식 판정, CR 줄 끝과 UTF-8이 아닌 바이트, `sh -u`도 있다. 마지막 둘은 8.3의 `cp -R`과 heredoc 표지다. 셋은 고치지 않고 README와 spec에 적는다. `HARNESS_SUBAGENT`가 있으면 git `pre-commit`도 건너뛰는 것, 동시 init, `PATH`가 고르는 실행 파일이다. 사소 다섯은 고친다. 검증자의 `git status`, spec의 신뢰 안내 예시, `settings.json`만 바뀌는 실행의 테스트, README의 날짜 기준, 작성자 양식의 lint 줄이다. 나머지 넷은 STATUS에 남긴다.
+- **수정:** 두 범위를 Codex 작성자 둘에게 동시에 맡겼다. 코드 범위는 `src/`, `test/`, `scripts/lint.sh`, `.claude/settings.json`, cli spec, README다. 스킬 범위는 두 SKILL.md와 skills spec이다.
+  - 스킬 범위: 첫 검증이 기각했다. 실행되지 않는 heredoc이나 부르지 않는 함수 안의 검사 줄도 새 양식으로 판정했기 때문이다. 판정을 "1행이 `#!/bin/sh`, 2행이 검사 줄"로 바꾸자 두 번째 검증이 확인했다.
+  - 코드 범위: 검증 여섯 번이 모두 기각했고, 매번 앞의 수정이 막지 못한 더 드문 경우였다. 두 번 고친 뒤부터는 매번 사용자에게 물었다(skills 8.1).
+    1. 대소문자만 다른 링크와 `{}`에 대한 안내가 문제였다. 폴더 비교를 dev·ino로 바꾸고 안내 문구를 고쳤다. 이 브랜치에서만 생긴 예전 hook 양식은 고치지 않기로 하고 spec에 적었다.
+    2. 임시 파일과 rename으로 바꿔 넣으면 ACL이 사라졌다. 링크 수가 2 이상일 때만 rename하게 했다.
+    3. 하드 링크의 ACL도 사라졌다. 사용자 결정: 하드 링크인 파일은 쓰지 않고 `skipped (하드 링크)`로 둔다.
+    4. 권한 000인 하드 링크가 읽기에서 실패했고, 도움말이 동작과 달랐다. 사용자 결정에 따라 읽기 전에 링크 수를 보게 하고 도움말을 고쳤다.
+    5. ACL로 lstat이 막힌 `settings.json`에서 init이 1로 끝났다. 사용자 결정에 따라 `settings.json`의 접근 실패를 모두 `skipped`와 안내로 두고, 검증을 한 번만 더 하기로 했다.
+    6. 마지막 검증의 기각은 사용자 결정대로 고치지 않고 STATUS에 남긴다. 상위 `.claude`에 속성 읽기 금지 ACL이 있고 `settings.json`이 없을 때 생긴다. 지금은 `skipped (이미 있음)`과 안내를 내고 0으로 끝난다. 전에는 경로와 오류를 내고 1로 끝났다.
+- **부모 마무리(이 세션이 직접 확인):** `HARNESS_SUBAGENT` 없이 `sh "$(git rev-parse --show-toplevel)/scripts/lint.sh"`를 돌려 0을 받았다. `pnpm test`는 146개 통과, 실패와 건너뜀 0개, `src/` 줄 커버리지 99.76%였다. 두 orchestration 사본은 `cmp`로 같았다. 이 저장소에서 `node bin/harness.ts init < /dev/null`을 돌리면 13줄 모두 `unchanged`나 `skipped`이고, `git status`는 실행 전과 같았다. 남은 하위 터미널은 없다.
