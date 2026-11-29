@@ -1,0 +1,111 @@
+# Plan: orchestration 스킬의 공격적 위임
+Author: Doyeong Kim. Status: approved (2026-11-29). Spec: `docs/specs/skills.md`, `docs/specs/cli.md` (approved 2026-11-29). Intent: `docs/orchestration-fanout/intent.md` (approved 2026-11-29).
+
+## 확인이 필요한 우려 사항
+1. **R32 오류 문구가 지금의 오류 형식과 다르다.** spec R32는 stderr에 `harness init: 원본 <파일>의 claude-code 표시가 짝이 맞지 않습니다.`를 쓰라고 한다. 그런데 `src/cli.ts`는 쓰기 오류가 아닌 오류를 모두 `오류: <메시지>`로 쓴다(예: `오류: templates.md에서 "## docs/STATUS.md" 절을 찾지 못했습니다.`). R32만 다른 머리말을 쓰려면 cli에 따로 갈래를 둬야 한다.
+   - 제안: 다른 오류처럼 `오류: 원본 SKILL.md의 claude-code 표시가 짝이 맞지 않습니다.`로 쓴다. 승인되면 spec R32의 문구를 같은 커밋에서 고친다.
+2026-11-29 사용자 결정: 제안대로.
+2. **Build를 누가 하는가.** 새 위임 규칙은 이 주기에 만드는 스킬에 들어 있고, 이 저장소의 `scripts/lint.sh`는 1단계 전까지 예전 양식이다. 예전 규칙대로 맡기면 파일을 고치는 하위 에이전트를 하나씩만 띄울 수 있다. 단계마다 앞 단계의 결과(새 lint.sh, 블록 빼기)에 기대므로 나눠 얻는 것도 적다.
+   - 제안: 1~5단계는 부모(이 대화)가 직접 구현한다. 새 규칙은 Test의 실제 세션(R20)에서 확인한다. Deploy 검토는 새 규칙대로 관점별 검토 에이전트와 발견마다 검증 에이전트로 한다.
+2026-11-29 사용자 결정: 제안대로.
+
+## 구현 단계
+단계마다 이 브랜치(`orchestration-fanout`)에 커밋 하나를 남기고, 테스트를 같은 커밋에 넣는다. 커밋마다 `pnpm test`가 통과해야 한다.
+
+### 1. lint hook 양식 (cli R17, R33, R34)
+- `src/lint.ts`의 `LINT_SCRIPT_TEMPLATE`를 spec "생성되는 lint hook 파일"의 코드 블록과 같게 바꾼다. 맨 앞에서 `HARNESS_SUBAGENT`가 비어 있지 않으면 0으로 끝난다. lint 명령이 126이나 127로 끝나면 안내와 출력을 stderr에 쓰고 1로 끝난다. 변수 이름은 `code`다. zsh에서 `status`는 읽기 전용이라 쓰지 않는다.
+- `test/lint.test.ts`의 맨 앞에서 `process.env.HARNESS_SUBAGENT`를 지운다. 하위 에이전트가 `HARNESS_SUBAGENT=1`인 채로 `pnpm test`를 돌려도, lint.sh를 실행하는 테스트(R17, R18의 커밋 테스트)가 R33 때문에 0을 받아 깨지지 않게 하려는 것이다.
+- 이 저장소의 `scripts/lint.sh`를 `lintScript('pnpm run lint')`의 출력으로 바꾼다. `harness init`은 이미 있는 lint.sh를 고치지 않으므로(R20) 손으로 바꾼다.
+- `README.md`의 lint hook 절에 두 가지를 적는다. `HARNESS_SUBAGENT`가 있으면 검사하지 않는다는 것과, 명령을 찾지 못하면 막지 않고 1로 끝난다는 것이다. 이미 만든 lint.sh는 지우고 `harness init --lint-command "<명령>"`으로 다시 만들어야 새 양식이 된다는 것도 적는다.
+- 테스트:
+  - 기존 R19 테스트는 템플릿과 spec 코드 블록이 같은지 본다.
+  - 새 R33 테스트: 명령이 `false`라도 `HARNESS_SUBAGENT=1`이면 0이고 출력이 없다. 빈 값이면 2다.
+  - 새 R34 테스트: `없는-명령-xyz`는 1과 종료 코드 127의 안내를 낸다. 실행 권한이 없는 파일은 1과 126의 안내를 낸다. 셸은 `sh`로 돌린다. 기존 R17 테스트(실패 시 2)는 그대로 둔다.
+
+### 2. Codex용 ai-sdlc에서 Claude Code 블록 빼기 (cli R1, R4, R12, R32)
+- `src/init.ts`에 `stripClaudeBlocks(file: string, data: Buffer): Buffer`를 더하고 export한다.
+  - `.md` 파일만 다룬다. 다른 파일과 표시가 없는 파일은 받은 Buffer를 그대로 돌려준다.
+  - 줄 끝(`\n`, `\r\n`)을 지키며 줄로 나눈다. 줄 끝을 뺀 줄이 `<!-- claude-code -->`와 같으면 블록을 열고, `<!-- /claude-code -->`와 같으면 닫는다. 연 줄과 닫는 줄, 그 사이의 줄을 뺀다.
+  - 블록 안에서 다시 여는 줄을 만나거나, 여는 줄 없이 닫는 줄을 만나거나, 파일 끝까지 닫히지 않으면 `Error('원본 <파일>의 claude-code 표시가 짝이 맞지 않습니다.')`를 던진다. 우려 사항 1이 승인되면 이 문구를 쓴다.
+- `init()`에서 Codex용 ai-sdlc의 파일 목록을 `try` 앞에서 미리 만든다. 지금의 `statusMd`처럼 하는 것이다. 그래서 표시가 틀리면 아무 파일도 쓰기 전에 오류로 끝나고, cli가 `오류: …`를 쓰고 1을 돌려준다.
+- `SKILL_DESTS` 반복을 두 번의 `syncSkill`로 바꾼다. Claude Code용에는 원본을, Codex용에는 블록을 뺀 목록을 준다. 결과의 순서와 개수는 그대로다. `lint.test.ts`의 `results.slice(8)`와 cli의 `LINT_HOOK_COUNT`가 이에 기댄다. 다른 곳에서 `SKILL_DESTS`를 쓰지 않으면 지운다.
+- 테스트(`test/init.test.ts`):
+  - R1: 블록이 있는 가짜 원본으로 실행한다. Claude Code용 해시는 원본과 같고, Codex용은 블록만 빠지고 블록 앞뒤의 빈 줄과 줄은 그대로다. CRLF 원본도 같다. `.md`가 아닌 파일 안의 표시는 그대로 둔다.
+  - R4: 다시 실행하면 Codex용이 `unchanged`다. 대상에서 고친 Codex용 파일은 블록을 뺀 내용으로 돌아온다.
+  - R32: 짝이 맞지 않는 세 경우마다 `init`이 던지고 대상 폴더가 비어 있다. cli 테스트 하나는 같은 경우에 stderr 문구와 종료 코드 1을 본다.
+  - R8: 대상이 원본을 품은 폴더면 Claude Code용과 Codex용 모두 `unchanged`다. 가짜 원본에 블록을 넣고, Codex용에 블록을 뺀 내용을 미리 둔다.
+  - R12: 이 저장소의 `.agents/skills/ai-sdlc/`는 파일 목록이 원본과 같고, 파일마다 `stripClaudeBlocks(원본)`과 같다.
+  - 기존 테스트의 가짜 원본에는 표시가 없어 바뀌지 않는다.
+
+### 3. ai-sdlc 문구 (skills R18, R19)
+- `.claude/skills/ai-sdlc/SKILL.md`에 spec "ai-sdlc에 더하는 블록"의 블록 셋을 넣는다. Build "병렬 작업은 …" 뒤, Test "끝난 뒤 한 번 더" 뒤, Deploy "1. 검토" 뒤다.
+- 같은 파일에 spec "ai-sdlc의 작은 일"의 세 군데를 넣는다. frontmatter `description` 끝의 문장, 공통 규칙의 첫 항목, 맨 끝의 `## 작은 일` 절이다.
+- `.agents/skills/ai-sdlc/SKILL.md`를 `stripClaudeBlocks`의 출력으로 다시 만든다(`node -e`로 `src/init.ts`를 불러 쓴다). `templates.md`는 그대로 같다.
+- 이 저장소 `AGENTS.md`의 "스킬" 절을 고친다. `.agents/skills/ai-sdlc/`는 원본에서 `<!-- claude-code -->` 블록을 뺀 사본이고, 다르면 `pnpm test`가 실패한다고 적는다. Claude Code 전용 문구는 블록 안에 쓴다는 것도 적는다. 생성되는 `AGENTS.md`(`src/templates.ts`)는 바꾸지 않는다.
+- `README.md`의 ai-sdlc 절에 두 가지를 적는다. Codex용에는 Claude Code 블록이 빠진다는 것과, 작은 일에는 적용하지 않는다는 것이다.
+- 테스트(`test/skills.test.ts`):
+  - R18: 원본에 블록이 셋이고, `stripClaudeBlocks`가 던지지 않으며, 뺀 내용에 `orchestration`이 없다.
+  - R19: 원본과 뺀 내용 모두에 `\n## 작은 일\n`이 있다. `description`에 `작은 일`이 있다. 기준 문구 `한 파일에서 20줄 이하를 고치고 확인 명령 하나로 결과를 확인할 수 있는 일`이 ai-sdlc와 orchestration 원본에 모두 있다. 이 검사는 4단계가 끝나야 통과하므로 4단계 커밋에 넣는다.
+
+### 4. orchestration 스킬 다시 쓰기 (skills R1~R17)
+`.claude/skills/orchestration/SKILL.md`를 spec에 맞게 다시 쓰고 `.agents/skills/orchestration/SKILL.md`에 복사한다. frontmatter의 `name`과 표식은 그대로 두고, `description`에는 "작은 일이 아니면 나눠 맡긴다"는 뜻을 더한다. 절의 차례:
+
+1. **나눠 맡길지 정하기 (R3):** 위임이 기본이다. 작은 일의 기준 문구를 쓴다. 띄운 뒤 알리는 글의 예를 둔다. 상한은 없다.
+2. **위임 방법 고르기 (R2):** 지금과 같다.
+3. **범위 나누기 (R4, R9):**
+   - 범위를 긋는 규칙: 겹치지 않는다. 폴더는 그 아래 전체다. 새 파일도 범위 안에만 만든다. 범위 밖은 보고한다. 범위를 그을 수 없으면 차례로 맡긴다.
+   - lint hook 양식을 알아보는 명령: spec의 `grep -q HARNESS_SUBAGENT`.
+   - 예전 양식이면 하나씩 맡기고, 바꾸는 방법을 사용자에게 한 번 알린다.
+   - 결과 폴더(`mktemp -d`)는 지금과 같다.
+4. **에이전트 고르기 (R5):** 지금과 같다.
+5. **띄우고 작업 보내기 (R6):** `env PATH="$PATH" HARNESS_SUBAGENT=1 codex --no-daemon`(또는 `claude`)으로 띄운다. `PATH`를 넘기는 이유를 한 줄 적는다. TASK heredoc은 지금과 같다.
+6. **`blocked`와 시작 창 (R7):** 지금과 같다. hc가 에이전트를 `env`로 표시한다는 것을 더한다.
+7. **기다리기 (R8):** 지금과 같다. 작성자 하나가 보고하면 다른 작성자를 기다리지 않고 바로 검증자를 띄운다(R12).
+8. **단계와 검증 (R12~R16):** 만들기와 검증, 관점별 검토와 조사, 여러 안과 심사, 판정 양식과 사용자에게 하는 보고, lint 마무리. 각각 spec의 순서와 명령을 쓴다.
+9. **작업 글 양식 (R4, R9, R12~R15):** spec의 공통 보고 부분, 금지 줄, 작성자, 검토자와 조사자, 검증자, 안, 심사자 양식을 그대로 쓴다.
+10. **보고 확인과 정리 (R9, R10):** 지금의 8절에 터미널 재사용 규칙(후속 일은 같은 터미널, 검증과 심사는 새 터미널, 더 시킬 일이 없으면 바로 정리)을 더한다.
+11. **Agent 도구로 맡길 때 (R17):** 같은 방식을 따르고, 한 응답에서 함께 띄운다. 보고 부분을 바꾸고 lint 줄을 뺀다. lint 규칙과 R16은 없다.
+
+- `README.md`의 orchestration 절을 새 동작에 맞춰 고친다: 위임이 기본, 범위, 검증, 여러 안, 하위 에이전트의 `HARNESS_SUBAGENT`와 `PATH`.
+- 테스트: 기존 skills R1, R29와 3단계의 R19 기준 문구 테스트다. 스킬 본문은 코드 검토로 spec과 맞춰 본다.
+
+### 5. 마무리 확인
+- `pnpm test`가 통과하고 `src/` 줄 커버리지가 90% 이상이다.
+- 이 저장소에서 `node bin/harness.ts init`을 실행하면 두 ai-sdlc 폴더와 orchestration이 모두 `unchanged`다(R8). 실행 전후의 `git status`가 같아야 한다.
+- 세션 임시 폴더의 빈 폴더에서 `harness init --lint-command "<명령>"`을 실행한다. 확인할 것: Codex용 `SKILL.md`에 `orchestration`이 없다. Claude Code용에는 블록 셋이 있다. 새 `scripts/lint.sh`가 spec과 같다.
+
+## 바뀌는 파일
+- `src/lint.ts`, `src/init.ts`
+- `test/lint.test.ts`, `test/init.test.ts`, `test/skills.test.ts`, `test/cli.test.ts`(R32의 cli 테스트 하나)
+- `.claude/skills/ai-sdlc/SKILL.md`, `.agents/skills/ai-sdlc/SKILL.md`
+- `.claude/skills/orchestration/SKILL.md`, `.agents/skills/orchestration/SKILL.md`
+- `scripts/lint.sh`, `AGENTS.md`, `README.md`
+- `docs/specs/cli.md`(우려 사항 1이 승인되면 R32의 문구), `docs/orchestration-fanout/plan.md`(Test의 증거)
+
+## 리스크
+- **Codex가 Stop hook의 1을 어떻게 다루는지 모른다.** Claude Code는 0과 2가 아닌 종료 코드를 막지 않는 오류로 다룬다. Codex는 확인하지 않았다. 대비: Test 첫 세션 전에 hc 터미널의 Codex로 lint 명령이 127로 끝나는 연습용 저장소를 열어, 한 턴 뒤 막히지 않고 끝나는지 본다. 막히면 멈추고, R34를 고칠지 사용자에게 묻는다.
+- **하위 에이전트가 `HARNESS_SUBAGENT=1`인 채로 lint를 확인하지 않고 끝낼 수 있다.** 작성자 양식은 lint 명령을 직접 돌리라고 하고, R16이 부모의 마지막 검사로 막는다.
+- **하위 에이전트가 `HARNESS_SUBAGENT=1`인 채로 `pnpm test`를 돌리면 이 저장소의 lint 테스트가 R33 때문에 바뀐 결과를 볼 수 있다.** 1단계에서 `test/lint.test.ts`가 그 값을 지운다.
+- **`env PATH="$PATH"`의 `PATH`가 아주 길거나 이상한 글자를 품는 경우.** 부모의 셸이 큰따옴표 안에서 펼치므로 인자 하나로 넘어간다. hc는 argv를 그대로 실행한다(`env`로 띄운 실험에서 확인).
+- **위임이 기본이 되어 사용량이 는다.** intent가 받아들인 결과다. 띄운 수는 R3대로 알린다.
+- **버린 대안:**
+  - Codex용 ai-sdlc 원본을 따로 두기(결정 16).
+  - `stripClaudeBlocks`를 정규식 하나로 쓰기. 짝이 맞지 않는 경우를 알아보기 어렵다.
+  - 블록 빼기를 모든 스킬에 적용하기. spec R32가 Codex용 ai-sdlc만으로 정했다.
+
+## 되돌리는 방법
+- 머지 전: 이 브랜치를 버린다(`git switch main && git branch -D orchestration-fanout`).
+- 머지 후: `git revert -m 1 <머지 커밋>` 뒤 push. 대상 프로젝트는 되돌린 harness로 `harness init`을 다시 실행하면 스킬이 예전 내용으로 돌아간다(R4).
+- 대상에 이미 만든 새 양식의 `scripts/lint.sh`는 그대로 남는다. 예전 스킬에서도 동작한다. `HARNESS_SUBAGENT`가 없는 환경에서는 예전 양식과 같고, 다른 점은 126·127이 2 대신 1이라는 것뿐이다. 되돌릴 수 없는 변경은 없다.
+
+## 성공 기준
+- spec의 자동 테스트 확인 방법(cli R1, R4, R8, R12, R17, R19, R32~R34, skills R1, R18, R19, R29)이 `pnpm test`에서 통과하고, `src/` 줄 커버리지가 90% 이상이다.
+- 코드 검토로 skills R2~R17의 스킬 본문이 spec과 맞는다.
+- Test: skills R20의 여섯 세션을 세션 임시 폴더의 연습용 저장소에서 돌린다. 돌리기 전에 세션 수와 띄울 에이전트 수를 알린다. 남기는 것은 부모와 하위 에이전트의 명령과 시각, 파일별 `git diff`, 끝난 뒤의 `hc ls --all`이고, 그 요약을 이 파일의 "Test 결과"에 적는다.
+  1. 파일 셋을 고치는 요청: 작성자 셋, 검증자 셋 이상, 새 양식의 lint hook.
+  2. 변경 검토 요청: 검토자 셋, 발견마다 검증자.
+  3. 안이 여럿일 수 있는 일: 안 둘, 심사자 하나, 적용 뒤 검증자 하나.
+  4. 한 줄 고치기(Claude Code). 하위 에이전트를 띄우지 않고, ai-sdlc 절차도 따르지 않는다. (6)의 Claude Code를 겸한다.
+  5. hc 밖의 Claude Code: Agent 도구로 셋 이상.
+  6. 한 줄 고치기(Codex). ai-sdlc 절차를 따르지 않는다.
+- 배포 뒤: intent의 성공 기준을 다음 실제 주기(이 저장소나 다른 프로젝트의 ai-sdlc 주기)에서 확인해 `docs/STATUS.md`에 적는다.
