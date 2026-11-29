@@ -245,6 +245,18 @@ test('templates.md에 STATUS 양식이 없으면 아무것도 쓰지 않고 1로
   assert.deepEqual(fs.readdirSync(target), []);
 });
 
+test('R32: 원본의 claude-code 표시가 짝이 맞지 않으면 아무것도 쓰지 않고 오류를 쓰고 1로 끝난다', async (t) => {
+  const source = fakeSource(t);
+  fs.writeFileSync(path.join(source, 'SKILL.md'), '# skill\n<!-- claude-code -->\n');
+  const target = tmpDir(t, 'target');
+
+  const result = await runInit(target, source);
+
+  assert.equal(result.code, 1);
+  assert.equal(result.stderr, '오류: 원본 SKILL.md의 claude-code 표시가 짝이 맞지 않습니다.\n');
+  assert.deepEqual(fs.readdirSync(target), []);
+});
+
 test('bin: 임시 폴더에서 init을 실행하면 실제 스킬이 설치된다', async (t) => {
   const target = tmpDir(t, 'target');
 

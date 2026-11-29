@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import {
   CODEX_SKILL_DEST,
   hasHarnessMark,
   init,
   ORCHESTRATION_DEST,
   SKILL_DEST,
+  stripClaudeBlocks,
   WriteError,
   type InitResult,
 } from '../src/init.ts';
@@ -25,6 +26,18 @@ import {
 
 const skillResults = (results: InitResult[]) => results.filter((r) => r.path.startsWith(SKILL_DEST));
 
+const BLOCKED = '# skill\n\nbefore\n<!-- claude-code -->\nclaude only\n<!-- /claude-code -->\nafter\n\n<!-- claude-code -->\nmore\n\n<!-- /claude-code -->\nend\n';
+const STRIPPED = '# skill\n\nbefore\nafter\n\nend\n';
+
+function blockedSource(t: TestContext): string {
+  const source = fakeSource(t);
+  fs.writeFileSync(path.join(source, 'SKILL.md'), BLOCKED);
+  fs.writeFileSync(path.join(source, 'notes.txt'), BLOCKED);
+  return source;
+}
+
+const read = (dir: string, file: string) => fs.readFileSync(path.join(dir, file), 'utf8');
+
 test('R1: 빈 대상에 원본의 모든 스킬 파일을 같은 내용으로 만든다', (t) => {
   const source = fakeSource(t);
   fs.mkdirSync(path.join(source, 'nested'));
@@ -41,7 +54,82 @@ test('R1: 빈 대상에 원본의 모든 스킬 파일을 같은 내용으로 �
   ]);
 });
 
-test('R1: Codex용 .agents/skills에도 같은 파일을 만든다', (t) => {
+test('R1, R32: Claude Code용에는 원본 그대로, Codex용에는 .md의 Claude Code 블록만 빼고 만든다', (t) => {
+  const source = blockedSource(t);
+  const target = tmpDir(t, 'target');
+
+  init({ targetDir: target, skillSourceDir: source });
+
+  assert.deepEqual(hashes(path.join(target, SKILL_DEST)), hashes(source));
+  const codex = path.join(target, CODEX_SKILL_DEST);
+  assert.deepEqual(Object.keys(hashes(codex)).sort(), Object.keys(hashes(source)).sort());
+  assert.equal(read(codex, 'SKILL.md'), STRIPPED);
+  assert.equal(read(codex, 'notes.txt'), BLOCKED);
+  assert.equal(read(codex, 'templates.md'), read(source, 'templates.md'));
+});
+
+test('R32: CRLF 줄바꿈도 블록만 빼고 줄바꿈은 그대로 둔다', () => {
+  const crlf = (text: string) => text.replaceAll('\n', '\r\n');
+  assert.equal(stripClaudeBlocks('SKILL.md', Buffer.from(crlf(BLOCKED))).toString('utf8'), crlf(STRIPPED));
+});
+
+test('R32: 표시가 없거나 줄 전체가 표시가 아니면 원본을 그대로 돌려준다', () => {
+  const plain = Buffer.from('# skill\n  <!-- claude-code -->\n<!-- claude-code --> 설명\n');
+  assert.equal(stripClaudeBlocks('SKILL.md', plain), plain);
+});
+
+const UNBALANCED: [string, string][] = [
+  ['닫히지 않음', '# skill\n<!-- claude-code -->\nclaude only\n'],
+  ['여는 줄 없이 닫음', '# skill\n<!-- /claude-code -->\n'],
+  ['블록 안에서 다시 엶', '<!-- claude-code -->\n<!-- claude-code -->\n<!-- /claude-code -->\n'],
+];
+
+for (const [name, content] of UNBALANCED) {
+  test(`R32: 표시의 짝이 맞지 않으면(${name}) 아무 파일도 쓰지 않고 오류로 끝난다`, (t) => {
+    const source = fakeSource(t);
+    fs.writeFileSync(path.join(source, 'SKILL.md'), content);
+    const target = tmpDir(t, 'target');
+
+    assert.throws(() => init({ targetDir: target, skillSourceDir: source }), {
+      message: '원본 SKILL.md의 claude-code 표시가 짝이 맞지 않습니다.',
+    });
+    assert.deepEqual(fs.readdirSync(target), []);
+  });
+}
+
+test('R4, R32: 다시 실행하면 Codex용은 unchanged이고, 대상에서 고친 Codex용은 블록을 뺀 내용으로 돌아온다', (t) => {
+  const source = blockedSource(t);
+  const target = tmpDir(t, 'target');
+  init({ targetDir: target, skillSourceDir: source });
+
+  const again = init({ targetDir: target, skillSourceDir: source });
+  assert.deepEqual(again.slice(0, 6).map((r) => r.status), Array(6).fill('unchanged'));
+
+  fs.writeFileSync(path.join(target, CODEX_SKILL_DEST, 'SKILL.md'), BLOCKED);
+  const fixed = init({ targetDir: target, skillSourceDir: source });
+  assert.deepEqual(fixed[3], { path: `${CODEX_SKILL_DEST}/SKILL.md`, status: 'updated' });
+  assert.equal(read(path.join(target, CODEX_SKILL_DEST), 'SKILL.md'), STRIPPED);
+});
+
+test('R8, R32: 원본을 품은 대상에 블록을 뺀 Codex용이 있으면 두 폴더 모두 unchanged다', (t) => {
+  const target = tmpDir(t, 'target');
+  const source = path.join(target, SKILL_DEST);
+  const codex = path.join(target, CODEX_SKILL_DEST);
+  for (const dir of [source, codex]) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'templates.md'), fs.readFileSync(path.join(realSkillDir, 'templates.md')));
+  }
+  fs.writeFileSync(path.join(source, 'SKILL.md'), BLOCKED);
+  fs.writeFileSync(path.join(codex, 'SKILL.md'), STRIPPED);
+  const before = { claude: hashes(source), codex: hashes(codex) };
+
+  const results = init({ targetDir: target, skillSourceDir: source });
+
+  assert.deepEqual({ claude: hashes(source), codex: hashes(codex) }, before);
+  assert.deepEqual(results.slice(0, 4).map((r) => r.status), Array(4).fill('unchanged'));
+});
+
+test('R1: 표시가 없는 원본이면 Codex용 .agents/skills에도 같은 파일을 만든다', (t) => {
   const source = fakeSource(t);
   const target = tmpDir(t, 'target');
 
@@ -66,8 +154,14 @@ test('R4: 대상에서 고친 Codex용 스킬 파일도 원본 내용으로 돌�
   assert.deepEqual(results.slice(0, 4).map((r) => r.status), ['unchanged', 'unchanged', 'updated', 'unchanged']);
 });
 
-test('R12: 이 저장소의 Claude용 스킬과 Codex용 스킬은 내용이 같다', () => {
-  assert.deepEqual(hashes(path.join(repoRoot, CODEX_SKILL_DEST)), hashes(realSkillDir));
+test('R12: 이 저장소의 Codex용 ai-sdlc는 원본에서 Claude Code 블록을 뺀 것과 같다', () => {
+  const codex = path.join(repoRoot, CODEX_SKILL_DEST);
+  const files = Object.keys(hashes(realSkillDir)).sort();
+  assert.deepEqual(Object.keys(hashes(codex)).sort(), files);
+  for (const file of files) {
+    const expected = stripClaudeBlocks(file, fs.readFileSync(path.join(realSkillDir, file)));
+    assert.deepEqual(fs.readFileSync(path.join(codex, file)), expected, file);
+  }
 });
 
 test('R1: 실제 저장소의 스킬 폴더를 원본으로 써도 같다', (t) => {
@@ -78,6 +172,7 @@ test('R1: 실제 저장소의 스킬 폴더를 원본으로 써도 같다', (t) 
   const copied = hashes(path.join(target, SKILL_DEST));
   assert.deepEqual(copied, hashes(realSkillDir));
   assert.deepEqual(Object.keys(copied).sort(), ['SKILL.md', 'templates.md']);
+  assert.deepEqual(hashes(path.join(target, CODEX_SKILL_DEST)), hashes(path.join(repoRoot, CODEX_SKILL_DEST)));
 });
 
 test('R4: 대상에서 고친 스킬 파일은 원본 내용으로 돌아온다', (t) => {

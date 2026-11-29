@@ -15,9 +15,10 @@ import { AGENTS_MD, extractStatusTemplate } from './templates.ts';
 
 export const SKILL_DEST = '.claude/skills/ai-sdlc';
 export const CODEX_SKILL_DEST = '.agents/skills/ai-sdlc';
-export const SKILL_DESTS = [SKILL_DEST, CODEX_SKILL_DEST];
 export const ORCHESTRATION_DEST = '.claude/skills/orchestration';
 export const HARNESS_MARK = 'installed-by: harness';
+export const CLAUDE_OPEN = '<!-- claude-code -->';
+export const CLAUDE_CLOSE = '<!-- /claude-code -->';
 
 export type Status = 'created' | 'updated' | 'unchanged' | 'skipped';
 
@@ -161,6 +162,26 @@ function syncSkill({ realTargetDir, dest, skill, results }: Step & { dest: strin
   }
 }
 
+export function stripClaudeBlocks(file: string, data: Buffer): Buffer {
+  if (!file.endsWith('.md')) return data;
+  const unbalanced = () => new Error(`원본 ${file}의 claude-code 표시가 짝이 맞지 않습니다.`);
+  const kept: string[] = [];
+  let inBlock = false;
+  let found = false;
+  for (const line of data.toString('utf8').split(/(?<=\n)/)) {
+    const bare = line.replace(/\r?\n$/, '');
+    if (bare === CLAUDE_OPEN || bare === CLAUDE_CLOSE) {
+      if ((bare === CLAUDE_OPEN) === inBlock) throw unbalanced();
+      inBlock = !inBlock;
+      found = true;
+    } else if (!inBlock) {
+      kept.push(line);
+    }
+  }
+  if (inBlock) throw unbalanced();
+  return found ? Buffer.from(kept.join(''), 'utf8') : data;
+}
+
 export function hasHarnessMark(data: Buffer): boolean {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(data.toString('utf8'));
   return match !== null && match[1].split(/\r?\n/).some((line) => line.trim() === HARNESS_MARK);
@@ -257,13 +278,15 @@ export function init({ targetDir, skillSourceDir, orchestrationSourceDir, lint }
   const results: InitResult[] = [];
 
   const skill = readSkill(skillSourceDir);
+  const codexSkill = skill.map(({ file, data }) => ({ file, data: stripClaudeBlocks(file, data) }));
   const orchestration = orchestrationSourceDir === undefined ? null : readSkill(orchestrationSourceDir);
   const statusMd = onTarget('docs/STATUS.md', () => exists(path.join(realTargetDir, 'docs/STATUS.md')))
     ? null
     : extractStatusTemplate(fs.readFileSync(path.join(skillSourceDir, 'templates.md'), 'utf8'));
 
   try {
-    for (const dest of SKILL_DESTS) syncSkill({ realTargetDir, dest, skill, results });
+    syncSkill({ realTargetDir, dest: SKILL_DEST, skill, results });
+    syncSkill({ realTargetDir, dest: CODEX_SKILL_DEST, skill: codexSkill, results });
     if (orchestration) syncOwnSkill({ realTargetDir, dest: ORCHESTRATION_DEST, skill: orchestration, results });
     createOnce({ realTargetDir, rel: 'docs/STATUS.md', data: () => statusMd ?? '', results });
     createDirOnce({ realTargetDir, rel: 'docs/specs', results });
