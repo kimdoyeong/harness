@@ -1,5 +1,5 @@
 # Spec: skills
-Author: Doyeong Kim. Status: approved (2026-11-30). Intent: `docs/orchestration-verify-limit/intent.md` (approved 2026-11-30). 이전 주기: `docs/archive/orchestration-fanout-intent-2026-11-29.md` (approved 2026-11-29).
+Author: Doyeong Kim. Status: approved (2026-11-30). Build 중 결정 26, 30과 범위 diff 함수를 고쳐 같은 날 다시 승인받았다. Intent: `docs/orchestration-verify-limit/intent.md` (approved 2026-11-30). 이전 주기: `docs/archive/orchestration-fanout-intent-2026-11-29.md` (approved 2026-11-29).
 Mockup: 없음. 화면이 없는 스킬 문서라서 아래 "화면과 인터페이스"에 위임 흐름의 명령 예시를 적는다.
 
 이 영역은 harness가 대상 프로젝트에 설치하는 스킬의 **내용**이다. 설치하는 방법은 `docs/specs/cli.md`에 있다. orchestration 스킬과, ai-sdlc 스킬 중 orchestration을 가리키는 Claude Code 전용 부분(R18)과, ai-sdlc를 적용하지 않는 작은 일(R19)을 적는다. 그 밖의 ai-sdlc 요구사항은 아직 이 spec에 없다.
@@ -76,7 +76,7 @@ Mockup: 없음. 화면이 없는 스킬 문서라서 아래 "화면과 인터페
 
 ### 이번 Design에서 정한 방법
 
-26. **범위 diff 저장과 비교:** 부모와 다시 검증하는 검증자는 같은 명령으로 범위의 `git diff HEAD -- <범위>`에 미추적 파일의 diff를 붙인다. `git ls-files --others --exclude-standard -z -- <범위>`로 파일을 찾고, 파일마다 `git diff --no-index -- /dev/null <파일>`의 출력을 붙인다. 부모는 기각의 근거를 보내기 전에 출력을 저장한다. 검증자는 지금의 출력과 저장한 파일을 `diff -u`로 비교한다(R12). 이유: `git diff -- <범위>`만 저장하면 미추적 파일의 수정 전 내용을 비교할 수 없다. 이 명령의 구성은 Design에서 정했다. `HEAD`는 결정 30에서 더했다.
+26. **범위 diff 저장과 비교:** 부모와 다시 검증하는 검증자는 같은 명령으로 범위의 `git diff --cached -- <범위>`와 `git diff -- <범위>`에 미추적 파일의 diff를 붙인다. `git ls-files --others --exclude-standard -z -- <범위>`로 파일을 찾고, 파일마다 `git diff --no-index -- /dev/null <파일>`의 출력을 붙인다. 부모는 기각의 근거를 보내기 전에 출력을 저장한다. 검증자는 지금의 출력과 저장한 파일을 `diff -u`로 비교한다(R12). 이유: `git diff -- <범위>`만 저장하면 미추적 파일의 수정 전 내용을 비교할 수 없다. 이 명령의 구성은 Design에서 정했다. 인덱스와 작업 파일을 따로 담는 것은 결정 30에서 정했다.
 
 ### 2026-11-30 우려 사항에서 사용자가 정한 것
 사용자의 답: "제안대로 승인".
@@ -84,7 +84,7 @@ Mockup: 없음. 화면이 없는 스킬 문서라서 아래 "화면과 인터페
 27. **심각도 기준의 예:** 검증자마다 판단이 다를 수 있어, 기준에 예를 둔다. 보통 권한에서 동작이 실패하면 중요, ACL이 있어야 실패하면 사소다(R15).
 28. **상한 뒤에 남은 문제:** 상한에 닿아 중요한 문제가 남으면 남은 기각의 근거와 새 발견을 보고하고, 고칠지는 사용자가 정한다(R12).
 29. **ai-sdlc의 기준:** ai-sdlc Deploy의 "동작이 깨지거나 데이터가 새는 것만 중요"는 그대로 둔다. Codex는 orchestration을 읽지 않는다.
-30. **스테이징한 변경:** 범위 diff 명령은 `git diff -- <범위>` 대신 `git diff HEAD -- <범위>`를 써서 스테이징한 변경과 하지 않은 변경을 함께 담는다(결정 26).
+30. **스테이징한 변경:** 범위 diff 명령은 `git diff --cached -- <범위>`(인덱스와 HEAD의 차이)와 `git diff -- <범위>`(작업 파일과 인덱스의 차이)를 이어 붙여, 스테이징한 변경과 하지 않은 변경을 함께 담는다(결정 26). 처음에는 `git diff HEAD -- <범위>`로 정했다. 그런데 Build 검증(2026-11-30)에서 두 가지가 드러나 바꿨다. 커밋이 없는 저장소에서는 실패하고, 스테이징한 내용이 바뀌어도 작업 파일이 HEAD와 같으면 차이가 보이지 않는다. 바꾼 뒤의 사용자의 답: "바꿈".
 31. **기각 이유가 섞일 때:** 남은 기각에 주장의 반증과 이번 변경이 만든 중요한 새 발견이 함께 있으면, 두 근거와 각각의 추천을 함께 보고하고 사용자가 정한다(결정 23).
 32. **겹치는 보고:** 상한에 닿아 물을 때는 그 결과의 새 발견만 알린다. 마지막 보고에서 판정의 근거가 되지 않은 모든 새 발견을 한 번에 모은다(결정 24).
 33. **세션에서 보지 못한 것:** 실제 세션에서 사소한 새 발견이 나오지 않는 등 확인하지 못한 흐름은, 관찰한 것과 함께 이번 주기 `plan.md`의 증거에 적는다(R21).
@@ -356,7 +356,8 @@ lint 줄은 R4에서 새 양식일 때만 넣는다.
 ```bash
 scope_diff() (
   set -o pipefail
-  git diff HEAD -- "$@" || exit "$?"
+  git diff --cached -- "$@" || exit "$?"
+  git diff -- "$@" || exit "$?"
   git ls-files --others --exclude-standard -z -- "$@" |
     while IFS= read -r -d '' file; do
       diff_status=0

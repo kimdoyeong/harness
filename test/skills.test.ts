@@ -26,6 +26,16 @@ function frontmatter(file: string): Record<string, string> {
   return fields;
 }
 
+function templateBlock(section: string, title: string): string {
+  const titleLine = `\n${title}\n`;
+  const start = section.indexOf(titleLine);
+  assert.notEqual(start, -1, `${title} 양식 제목이 없습니다`);
+  const blocks = section.slice(start + titleLine.length).matchAll(/^```([^\n]*)\n([\s\S]*?)^```$/gm);
+  const template = Array.from(blocks).find((block) => block[1] === '');
+  assert.ok(template, `${title} 양식 코드 블록이 없습니다`);
+  return template[2];
+}
+
 test('skills R1: orchestration 스킬의 frontmatter에 폴더와 같은 이름과 한국어 설명이 있다', () => {
   const fields = frontmatter(path.join(ORCHESTRATION, 'SKILL.md'));
   assert.equal(fields.name, path.basename(ORCHESTRATION));
@@ -47,6 +57,20 @@ test('skills R1, cli R31: orchestration 원본의 frontmatter에 harness 표식�
 
 test('R29: 이 저장소의 Claude용 orchestration 스킬과 Codex용 사본은 내용이 같다', () => {
   assert.deepEqual(hashes(CODEX_ORCHESTRATION), hashes(ORCHESTRATION));
+});
+
+test('skills R15: 검증자와 다시 검증하는 검증자 양식은 명세와 같은 글자다', () => {
+  const skill = fs.readFileSync(path.join(ORCHESTRATION, 'SKILL.md'), 'utf8');
+  const spec = fs.readFileSync(path.join(repoRoot, 'docs/specs/skills.md'), 'utf8');
+  const skillTemplates = skill.split('\n## 9. 작업 글 양식\n')[1]?.split('\n## ')[0] ?? '';
+  const specTemplates = spec.split('\n### 작업 글 양식\n')[1]?.split('\n### ')[0] ?? '';
+  const titles = [
+    ['**검증자** (8.1, 8.2, 8.3):', '검증자(R12~R15):'],
+    ['**다시 검증하는 검증자** (8.1, 8.3):', '다시 검증하는 검증자(R12, R14, R15):'],
+  ] as const;
+  const actual = titles.map(([title]) => templateBlock(skillTemplates, title));
+  const expected = titles.map(([, title]) => templateBlock(specTemplates, title));
+  assert.deepEqual(actual, expected);
 });
 
 test('skills R18: ai-sdlc 원본에 짝이 맞는 Claude Code 블록이 셋 있고, 뺀 내용에는 orchestration이 없다', () => {
