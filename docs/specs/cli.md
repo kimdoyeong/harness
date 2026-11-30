@@ -1,5 +1,5 @@
 # Spec: cli
-Author: Doyeong Kim. Status: approved (2026-11-29). Test 중 R35~R37을 더하고 R3, R19, R23, R34를 고쳐 같은 날 다시 승인받았다. Intent: `docs/orchestration-fanout/intent.md` (approved 2026-11-29). 이전 주기: `docs/archive/orchestration-skill-intent-2026-11-29.md` (approved 2026-11-29), `docs/archive/lint-hook-option-intent-2026-11-29.md` (approved 2026-11-27), `docs/archive/scaffold-cli-intent-2026-11-27.md` (approved 2026-11-25).
+Author: Doyeong Kim. Status: approved (2026-11-29). Test 중 R35~R37을 더하고 R3, R19, R23, R34를 고쳐 같은 날 다시 승인받았다. Intent: `docs/archive/orchestration-fanout-intent-2026-11-29.md` (approved 2026-11-29). 이전 주기: `docs/archive/orchestration-skill-intent-2026-11-29.md` (approved 2026-11-29), `docs/archive/lint-hook-option-intent-2026-11-29.md` (approved 2026-11-27), `docs/archive/scaffold-cli-intent-2026-11-27.md` (approved 2026-11-25).
 Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에 입력과 출력의 예시를 적는다.
 
 ## 우려 사항
@@ -92,7 +92,7 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 - R34를 더했다. lint 명령이 126이나 127로 끝나면(명령을 찾지 못하거나 실행하지 못하면) 막지 않고, 안내와 출력을 stderr에 쓰고 1로 끝난다. 이유: hc가 띄운 Codex에서 `pnpm: command not found`가 lint 실패(2)로 보고되어 Stop hook이 끝없이 막았다. 결과: git `pre-commit`에서는 1도 커밋을 막는다. Claude Code는 1을 막지 않는 hook 오류로 다룬다. Codex가 1을 어떻게 다루는지는 Test에서 확인한다. 버린 안: 이미 한 번 막힌 뒤(`stop_hook_active`)에는 다시 막지 않기.
 - 이미 있는 `scripts/lint.sh`는 지금처럼 고치지 않는다(R20). 새 양식인지는 orchestration 스킬이 첫 검사 줄 `[ -n "${HARNESS_SUBAGENT:-}" ] && exit 0`이 있는지로 알아본다.
 
-2026-11-29 Test 단계에서 사용자가 결정한 것(`orchestration-fanout` 주기). 근거는 `docs/orchestration-fanout/plan.md`의 "Test에서 찾은 것"이다.
+2026-11-29 Test 단계에서 사용자가 결정한 것(`orchestration-fanout` 주기). 근거는 `docs/archive/orchestration-fanout-plan-2026-11-29.md`의 "Test에서 찾은 것"이다.
 
 - R35, R36을 더하고 R19, R23을 고쳤다. `harness init`은 orchestration과 함께 Claude Code의 UserPromptSubmit hook을 `.claude/settings.json`에 만든다. lint hook을 켜지 않아도 만든다. 이유: description만으로는 다섯 번에 한 번 스킬을 읽지 않았다. 사용자의 답: "이번에 hook까지 더함", "orchestration과 함께 항상". 이미 있는 파일은 건드리지 않고 안내한다(사용자의 답: "건드리지 않고 안내"). 버린 안: lint처럼 묻기, lint hook을 켤 때만 만들기, 이미 있는 JSON에 합치기.
 - 생성되는 `AGENTS.md`의 "스킬" 절에서 "같은 내용으로"를 빼지 않고, `ai-sdlc`와 `orchestration`은 `harness init`이 덮어쓰므로 직접 맞추지 않는다는 문장을 더했다(R3). 이유: 같은 실행이 설치한 두 `ai-sdlc`는 일부러 내용이 달라, 그 절대로 맞추면 Codex용에 Claude Code 전용 문구가 들어간다.
@@ -232,7 +232,7 @@ Mockup: 없음. 화면이 없는 CLI라서 아래 "화면과 인터페이스"에
 |---|---|---|
 | R35 | `harness init`은 실행마다 `.claude/settings.json`을 다룬다(R31로 orchestration을 건너뛰어도, R26이어도). 쓸 내용은 lint hook을 만드는 실행이면 orchestration hook과 Stop hook을 든 것, 아니면 orchestration hook만 든 것이다(아래 "생성되는 lint hook 파일"). 파일이 없으면 만든다(`created`). 하드 링크면 R7에 따라 내용을 읽지 않고 `skipped`(하드 링크)로 보고하며 orchestration hook을 더하라는 안내는 출력하지 않는다. 두 hook을 든 내용과 같거나, 이번에 쓸 내용과 같으면 `unchanged`다. orchestration hook만 든 내용과 같은데 이번에 두 hook을 쓰면 고친다(`updated`). 기존 파일의 `lstat`, 열기 또는 읽기가 `ENOENT` 이외의 오류로 실패하거나 내용이 그 밖의 경우라면 건드리지 않고 `skipped`(이미 있음)로 보고한 뒤 나머지 작업을 이어 간다. 이 접근 단계에서 오류가 났거나 hook 명령의 JSON 문자열이 들어 있지 않으면 출력 끝에 `.claude/settings.json이 이미 있어 orchestration hook을 넣지 않았습니다. 그 파일의 "hooks" 객체(없으면 만들어서)에 "UserPromptSubmit" 배열이 없으면 만들고, 그 배열에 다음 항목을 더하세요: { "hooks": [{ "type": "command", "command": "[ -n \"${HARNESS_SUBAGENT:-}\" ] \|\| echo '질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치는 작은 일이 아니면, 시작하기 전에 orchestration 스킬을 읽고 그 절차대로 하위 에이전트에게 나눠 맡기시오.'" }] }`를 쓴다. 출력 줄은 lint hook을 만드는 실행이면 지금 자리(git `pre-commit` 다음), 아니면 `AGENTS.md` 줄 다음이다. | 자동 테스트: 빈 폴더에서 lint 없이, `--lint-command`로 실행한 내용이 spec의 코드 블록과 같다. 다시 실행하면 `unchanged`다. lint 없이 만든 뒤 `--lint-command`로 다시 실행하면 `updated`이고 두 hook을 든 내용이 된다. 하드 링크된 설정은 권한이 `000`이어도 `skipped`(하드 링크)로 보고하며 기존 내용은 그대로다. 이 경우 안내를 출력하지 않는다. 두 hook을 든 파일에서 lint 없이 실행하면 `unchanged`다. 예전 lint용 내용, 사용자가 쓴 내용, hook 명령이 든 사용자의 내용에서 각각 내용과 수정 시각이 그대로이고, 안내가 앞의 둘에만 있다. `{}`인 경우에도 `"hooks"` 객체와 `"UserPromptSubmit"` 배열을 만드는 방법을 알린다. 읽기 권한이 없으면 `skipped`와 안내를 출력하고 성공한다(root에서는 건너뛴다). macOS ACL로 `lstat`과 갱신용 열기를 각각 막아도 같은 상태 줄과 안내를 출력하고 Codex hook을 만든다(root이거나 ACL을 적용할 수 없는 환경에서는 건너뛴다). |
 | R36 | orchestration hook의 명령은 `HARNESS_SUBAGENT`가 비어 있지 않으면 아무것도 출력하지 않고 0으로 끝난다. 비어 있으면 아래 hook 줄 한 줄을 stdout에 쓰고 0으로 끝난다. hook 줄의 작은 일 기준은 orchestration의 `description`과 같은 글자다. | 자동 테스트: 생성된 파일의 명령을 `sh -uc`로 `HARNESS_SUBAGENT=1`, 빈 값, 없음으로 돌린 stdout과 종료 코드. 기준 문구가 orchestration의 `description`에 있다. 수동: R37. |
-| R37 | intent의 성공 기준: hook을 둔 연습용 저장소에서 세션 3의 첫 시도처럼 스킬을 읽지 않았던 요청을 새 세션으로 다섯 번 보내면 다섯 번 모두 orchestration을 읽고 시작한다. | 수동: 세션마다 스킬을 읽었는지만 보고 끊는다. 기록을 `docs/orchestration-fanout/plan.md`의 증거에 남긴다. |
+| R37 | intent의 성공 기준: hook을 둔 연습용 저장소에서 세션 3의 첫 시도처럼 스킬을 읽지 않았던 요청을 새 세션으로 다섯 번 보내면 다섯 번 모두 orchestration을 읽고 시작한다. | 수동: 세션마다 스킬을 읽었는지만 보고 끊는다. 기록을 `docs/archive/orchestration-fanout-plan-2026-11-29.md`의 증거에 남긴다. |
 
 hook 줄(R36):
 ```

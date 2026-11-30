@@ -18,7 +18,7 @@
 
 ## 배포 전 확인
 - `pnpm test`: 146개 통과, 0개 실패, 0개 건너뜀. `src/` 줄 커버리지 99.76%. 머지한 `main`에서도 같다.
-- 증거는 모두 `docs/orchestration-fanout/plan.md`의 "증거" 절에 있다. 다음 주기에 `docs/archive/orchestration-fanout-plan-<날짜>.md`로 옮긴다.
+- 증거는 모두 `docs/archive/orchestration-fanout-plan-2026-11-29.md`의 "증거" 절에 있다.
   - 실제 세션(skills R20) 여섯 개가 모두 통과했다. 파일 셋, 검토, 안 여럿, 두 환경의 한 줄 고치기, hc 밖이다.
   - 처음에는 description만으로 스킬을 읽게 했는데, 나눠 맡겨야 하는 요청 다섯 번 중 네 번만 읽었다. orchestration hook을 넣은 뒤에는 새 세션 다섯 번 모두 읽었다(R37).
   - 구현 맥락을 모르는 Codex 점검에서 동작 발견은 없었고, 문서 발견은 고쳤다.
@@ -68,7 +68,7 @@
 - **BOM이 붙은 `package.json`에서는 기본 명령을 찾지 못한다.** 재현: UTF-8 BOM으로 시작하고 `scripts.lint`가 있는 `package.json`에서 `harness init --lint`를 실행하면 "lint 스크립트를 찾지 못했습니다"가 나온다.
 
 ## 성공 기준
-`docs/orchestration-fanout/intent.md`의 성공 기준과 지금까지의 결과다. 세션 번호는 `plan.md`의 "증거" 절을 가리킨다.
+`docs/archive/orchestration-fanout-intent-2026-11-29.md`의 성공 기준과 지금까지의 결과다. 세션 번호는 `plan.md`의 "증거" 절을 가리킨다.
 
 | 성공 기준 | 결과 |
 |---|---|
