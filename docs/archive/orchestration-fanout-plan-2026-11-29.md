@@ -1,5 +1,5 @@
 # Plan: orchestration 스킬의 공격적 위임
-Author: Doyeong Kim. Status: approved (2026-11-29). Test 중 6단계를 더해 같은 날 다시 승인받았다. Spec: `docs/specs/skills.md`, `docs/specs/cli.md` (approved 2026-11-29). Intent: `docs/orchestration-fanout/intent.md` (approved 2026-11-29).
+Author: Doyeong Kim. Status: approved (2026-11-29). Test 중 6단계를 더해 같은 날 다시 승인받았다. Spec: `docs/specs/skills.md`, `docs/specs/cli.md` (approved 2026-11-29). Intent: `docs/archive/orchestration-fanout-intent-2026-11-29.md` (approved 2026-11-29).
 
 ## 확인이 필요한 우려 사항
 1. **R32 오류 문구가 지금의 오류 형식과 다르다.** spec R32는 stderr에 `harness init: 원본 <파일>의 claude-code 표시가 짝이 맞지 않습니다.`를 쓰라고 한다. 그런데 `src/cli.ts`는 쓰기 오류가 아닌 오류를 모두 `오류: <메시지>`로 쓴다(예: `오류: templates.md에서 "## docs/STATUS.md" 절을 찾지 못했습니다.`). R32만 다른 머리말을 쓰려면 cli에 따로 갈래를 둬야 한다.
@@ -101,7 +101,7 @@ Test에서 찾은 것(아래 "Test에서 찾은 것")에 사용자가 결정한 
 - `.claude/skills/ai-sdlc/SKILL.md`, `.agents/skills/ai-sdlc/SKILL.md`
 - `.claude/skills/orchestration/SKILL.md`, `.agents/skills/orchestration/SKILL.md`
 - `scripts/lint.sh`, `AGENTS.md`, `README.md`
-- `docs/specs/cli.md`(우려 사항 1이 승인되면 R32의 문구), `docs/orchestration-fanout/plan.md`(Test의 증거)
+- `docs/specs/cli.md`(우려 사항 1이 승인되면 R32의 문구), `docs/archive/orchestration-fanout-plan-2026-11-29.md`(Test의 증거)
 
 ## 리스크
 - **Claude Code가 UserPromptSubmit hook의 stdout을 맥락에 넣는지 이 컴퓨터에서 확인하지 않았다(6단계).** 문서상으로는 0으로 끝난 명령의 stdout이 맥락에 들어간다. 대비: R37의 첫 세션에서 기록에 hook 줄이 보이는지 먼저 본다. 보이지 않으면 멈추고 JSON 출력(`hookSpecificOutput.additionalContext`)으로 바꿀지 묻는다.

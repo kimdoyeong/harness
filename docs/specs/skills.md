@@ -1,5 +1,5 @@
 # Spec: skills
-Author: Doyeong Kim. Status: approved (2026-11-29). Test 중 결정 18을 더하고 R12를 고쳐 같은 날 다시 승인받았다. Intent: `docs/orchestration-fanout/intent.md` (approved 2026-11-29). 이전 주기: `docs/archive/orchestration-skill-intent-2026-11-29.md` (approved 2026-11-29).
+Author: Doyeong Kim. Status: approved (2026-11-29). Test 중 결정 18을 더하고 R12를 고쳐 같은 날 다시 승인받았다. Intent: `docs/archive/orchestration-fanout-intent-2026-11-29.md` (approved 2026-11-29). 이전 주기: `docs/archive/orchestration-skill-intent-2026-11-29.md` (approved 2026-11-29).
 Mockup: 없음. 화면이 없는 스킬 문서라서 아래 "화면과 인터페이스"에 위임 흐름의 명령 예시를 적는다.
 
 이 영역은 harness가 대상 프로젝트에 설치하는 스킬의 **내용**이다. 설치하는 방법은 `docs/specs/cli.md`에 있다. orchestration 스킬과, ai-sdlc 스킬 중 orchestration을 가리키는 Claude Code 전용 부분(R18)과, ai-sdlc를 적용하지 않는 작은 일(R19)을 적는다. 그 밖의 ai-sdlc 요구사항은 아직 이 spec에 없다.
@@ -38,7 +38,7 @@ Mockup: 없음. 화면이 없는 스킬 문서라서 아래 "화면과 인터페
 - R4: 작업 글에 "브랜치를 바꾸지 말고, ai-sdlc 같은 작업 절차를 새로 시작하지 말라"를 더했다. 이유: `harness init`한 프로젝트의 `AGENTS.md`는 새 변경에 ai-sdlc를 따르라고 하고, ai-sdlc Plan은 브랜치를 만든다. 하위 에이전트는 모두 같은 작업 트리를 쓰므로 한 명이 브랜치를 바꾸면 모두의 브랜치가 바뀐다.
 - R6, R9: 작업 글과 하위 에이전트의 보고는 항상 작은따옴표 heredoc으로 보낸다. 작업 글의 부모 주소와 결과 폴더는 실제 값을 글자 그대로 적고, 결과 폴더는 `mktemp -d`가 출력한 경로를 쓴다. 이유: 큰따옴표로 감싸면 양식 안의 `"`에서 명령이 실패했다. 보고에 흔히 들어가는 백틱과 `$`는 하위 에이전트의 셸에서 명령으로 실행된다. Codex에서는 이 `hc send`가 권한 상승으로 샌드박스 밖에서 돈다. 작은따옴표 heredoc 안의 변수는 확장되지 않는다. Claude Code의 Bash 도구는 호출 사이에 셸 변수를 남기지 않아 `out=$(mktemp -d)`의 `$out`이 다음 호출에서 비었다.
 
-2026-11-29 사용자가 승인한 결정(`orchestration-fanout` 주기). intent 인터뷰(`docs/orchestration-fanout/intent.md`)와 Design 인터뷰에서 정했다. 결정 4, 6과 Deploy 검토에서 더한 "lint hook이 있으면 하나씩"을 넓히거나 바꾼다.
+2026-11-29 사용자가 승인한 결정(`orchestration-fanout` 주기). intent 인터뷰(`docs/archive/orchestration-fanout-intent-2026-11-29.md`)와 Design 인터뷰에서 정했다. 결정 4, 6과 Deploy 검토에서 더한 "lint hook이 있으면 하나씩"을 넓히거나 바꾼다.
 
 7. **위임이 기본:** 작은 일이 아니면 부모가 직접 하지 않고 하위 에이전트에게 맡긴다. 작은 일은 질문에 답하기, 파일 몇 개 읽기, 한 파일에서 20줄 이하를 고치고 확인 명령 하나로 결과를 확인할 수 있는 일이다. 띄우는 수의 상한은 두지 않고, 띄운 뒤 알린다(R3). 비교한 것: Claude Code의 dynamic workflow(Workflow 도구). 사용자의 말: "claude code의 dynamic workflow같이 공격적인 서브에이전트 스폰 필요". 버린 안: 숫자 없이 "작업 글을 쓰는 것보다 직접 하는 게 빠르면 직접". 기본 상한(예: 10개)을 두고 넘으면 묻기. 띄우기 전에 계획을 승인받기.
 8. **범위(국경):** 파일을 고치는 하위 에이전트마다 겹치지 않는 파일·폴더 목록을 범위로 주고, 같은 폴더에서 동시에 돌린다. 사용자의 말: "국경 긋는 것 처럼 범위를 그으면 안되나?" 범위를 긋기 어려운 일(같은 파일을 여러 에이전트가 고쳐야 하는 일)은 차례로 맡긴다. worktree는 쓰지 않는다(R4). 버린 안: 파일을 고치는 하위 에이전트마다 worktree 주기, 범위가 겹칠 때만 worktree 주기.
