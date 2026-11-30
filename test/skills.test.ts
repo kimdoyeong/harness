@@ -26,13 +26,15 @@ function frontmatter(file: string): Record<string, string> {
   return fields;
 }
 
-function templateBlock(section: string, title: string): string {
+function templateBlock(section: string, title: string, language = ''): string {
   const titleLine = `\n${title}\n`;
   const start = section.indexOf(titleLine);
   assert.notEqual(start, -1, `${title} 양식 제목이 없습니다`);
-  const blocks = section.slice(start + titleLine.length).matchAll(/^```([^\n]*)\n([\s\S]*?)^```$/gm);
-  const template = Array.from(blocks).find((block) => block[1] === '');
-  assert.ok(template, `${title} 양식 코드 블록이 없습니다`);
+  const nextTitle = /^(?:#{1,6} |(?:\*\*[^*\n]+\*\* \([^)\n]+\)|[^\n]+\(R[^)\n]+\)):$)/m;
+  const [body] = section.slice(start + titleLine.length).split(nextTitle, 1);
+  const blocks = body.matchAll(/^```([^\n]*)\n([\s\S]*?)^```$/gm);
+  const template = Array.from(blocks).find((block) => block[1] === language);
+  assert.ok(template, `${title}에 ${language ? `${language} ` : ''}코드 블록이 없습니다`);
   return template[2];
 }
 
@@ -59,7 +61,7 @@ test('R29: 이 저장소의 Claude용 orchestration 스킬과 Codex용 사본은
   assert.deepEqual(hashes(CODEX_ORCHESTRATION), hashes(ORCHESTRATION));
 });
 
-test('skills R15: 검증자와 다시 검증하는 검증자 양식은 명세와 같은 글자다', () => {
+test('skills R15: 검증자 양식과 범위 diff 함수는 명세와 같은 글자다', () => {
   const skill = fs.readFileSync(path.join(ORCHESTRATION, 'SKILL.md'), 'utf8');
   const spec = fs.readFileSync(path.join(repoRoot, 'docs/specs/skills.md'), 'utf8');
   const skillTemplates = skill.split('\n## 9. 작업 글 양식\n')[1]?.split('\n## ')[0] ?? '';
@@ -68,9 +70,11 @@ test('skills R15: 검증자와 다시 검증하는 검증자 양식은 명세와
     ['**검증자** (8.1, 8.2, 8.3):', '검증자(R12~R15):'],
     ['**다시 검증하는 검증자** (8.1, 8.3):', '다시 검증하는 검증자(R12, R14, R15):'],
   ] as const;
-  const actual = titles.map(([title]) => templateBlock(skillTemplates, title));
-  const expected = titles.map(([, title]) => templateBlock(specTemplates, title));
-  assert.deepEqual(actual, expected);
+  for (const [skillTitle, specTitle] of titles) {
+    assert.equal(templateBlock(skillTemplates, skillTitle), templateBlock(specTemplates, specTitle));
+  }
+  const [skillTitle, specTitle] = titles[1];
+  assert.equal(templateBlock(skillTemplates, skillTitle, 'bash'), templateBlock(specTemplates, specTitle, 'bash'));
 });
 
 test('skills R18: ai-sdlc 원본에 짝이 맞는 Claude Code 블록이 셋 있고, 뺀 내용에는 orchestration이 없다', () => {
